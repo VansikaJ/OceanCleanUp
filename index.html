@@ -1,0 +1,2842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OceanEye — AI-Powered Ocean Plastic Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;1,300&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,700;1,9..144,300&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ocean-deep: #050f1a;
+  --ocean-mid: #071828;
+  --ocean-surface: #0a2233;
+  --biolume: #00f5d4;
+  --biolume-dim: rgba(0,245,212,0.15);
+  --foam: #e8f4f8;
+  --sand: #c9b99a;
+  --danger: #ff6b35;
+  --danger-dim: rgba(255,107,53,0.15);
+  --text-primary: #e8f4f8;
+  --text-secondary: #7ea8be;
+  --text-muted: #3d6478;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'DM Mono', monospace;
+  background: var(--ocean-deep);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  cursor: none;
+}
+
+/* ── CUSTOM CURSOR ── */
+.cursor {
+  width: 12px; height: 12px;
+  background: var(--biolume);
+  border-radius: 50%;
+  position: fixed; top: 0; left: 0;
+  pointer-events: none; z-index: 9999;
+  transform: translate(-50%, -50%);
+  transition: transform 0.1s, opacity 0.3s;
+  mix-blend-mode: screen;
+}
+.cursor-trail {
+  width: 32px; height: 32px;
+  border: 1px solid var(--biolume);
+  border-radius: 50%;
+  position: fixed; top: 0; left: 0;
+  pointer-events: none; z-index: 9998;
+  transform: translate(-50%, -50%);
+  transition: left 0.12s ease, top 0.12s ease, opacity 0.3s;
+  opacity: 0.4;
+}
+
+/* ── NOISE OVERLAY ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 1; opacity: 0.4;
+}
+
+/* ── SCROLL PROGRESS ── */
+.scroll-progress {
+  position: fixed; top: 0; left: 0;
+  height: 2px; background: var(--biolume);
+  z-index: 1000; width: 0%;
+  transition: width 0.1s;
+  box-shadow: 0 0 8px var(--biolume);
+}
+
+/* ── NAV ── */
+nav {
+  position: fixed; top: 0; left: 0; right: 0;
+  z-index: 500;
+  padding: 1.5rem 3rem;
+  display: flex; justify-content: space-between; align-items: center;
+  background: linear-gradient(180deg, rgba(5,15,26,0.95) 0%, transparent 100%);
+  backdrop-filter: blur(8px);
+  transition: background 0.4s;
+}
+.nav-logo {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800; font-size: 1.1rem;
+  letter-spacing: 0.15em;
+  color: var(--biolume);
+  text-decoration: none;
+}
+.nav-logo span { color: var(--foam); }
+.nav-links { display: flex; gap: 2.5rem; list-style: none; }
+.nav-links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transition: color 0.2s;
+  position: relative;
+}
+.nav-links a::after {
+  content: '';
+  position: absolute; bottom: -4px; left: 0;
+  width: 0; height: 1px;
+  background: var(--biolume);
+  transition: width 0.3s;
+}
+.nav-links a:hover { color: var(--biolume); }
+.nav-links a:hover::after { width: 100%; }
+
+/* ── HERO ── */
+#hero {
+  min-height: 100vh;
+  position: relative;
+  display: flex; align-items: center;
+  overflow: hidden;
+}
+.ocean-canvas {
+  position: absolute; inset: 0;
+  z-index: 0;
+}
+.hero-content {
+  position: relative; z-index: 2;
+  padding: 0 3rem;
+  max-width: 900px;
+}
+.hero-tag {
+  display: inline-flex; align-items: center; gap: 0.6rem;
+  border: 1px solid var(--biolume-dim);
+  padding: 0.4rem 1rem;
+  border-radius: 2px;
+  font-size: 0.7rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--biolume);
+  margin-bottom: 2rem;
+  opacity: 0; animation: fadeUp 0.8s 0.3s forwards;
+}
+.hero-tag::before {
+  content: ''; width: 6px; height: 6px;
+  background: var(--biolume);
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.7); }
+}
+h1 {
+  font-family: 'Fraunces', serif;
+  font-weight: 700;
+  font-size: clamp(3rem, 7vw, 6rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin-bottom: 1.5rem;
+  opacity: 0; animation: fadeUp 0.9s 0.5s forwards;
+}
+h1 em {
+  font-style: italic;
+  color: var(--biolume);
+  font-weight: 300;
+}
+.hero-sub {
+  font-size: 0.9rem;
+  line-height: 1.8;
+  color: var(--text-secondary);
+  max-width: 520px;
+  margin-bottom: 3rem;
+  opacity: 0; animation: fadeUp 0.9s 0.7s forwards;
+}
+.hero-ctas {
+  display: flex; gap: 1rem; flex-wrap: wrap;
+  opacity: 0; animation: fadeUp 0.9s 0.9s forwards;
+}
+.btn-primary {
+  background: var(--biolume);
+  color: var(--ocean-deep);
+  padding: 0.9rem 2rem;
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 0.8rem;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  border: none; cursor: none;
+  text-decoration: none;
+  display: inline-flex; align-items: center; gap: 0.6rem;
+  transition: transform 0.2s, box-shadow 0.2s;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(0,245,212,0.35);
+}
+.btn-outline {
+  border: 1px solid var(--text-muted);
+  color: var(--text-secondary);
+  padding: 0.9rem 2rem;
+  font-family: 'Syne', sans-serif;
+  font-weight: 600; font-size: 0.8rem;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  text-decoration: none;
+  display: inline-flex; align-items: center; gap: 0.6rem;
+  transition: border-color 0.2s, color 0.2s;
+}
+.btn-outline:hover {
+  border-color: var(--biolume);
+  color: var(--biolume);
+}
+.hero-stats {
+  position: absolute; right: 3rem; bottom: 3rem;
+  display: flex; flex-direction: column; gap: 1.5rem;
+  z-index: 2;
+  opacity: 0; animation: fadeLeft 0.9s 1.1s forwards;
+}
+.stat-item { text-align: right; }
+.stat-num {
+  font-family: 'Syne', sans-serif;
+  font-size: 2rem; font-weight: 800;
+  color: var(--biolume);
+  line-height: 1;
+  display: block;
+}
+.stat-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 0.2rem;
+  display: block;
+}
+.scroll-hint {
+  position: absolute; bottom: 3rem; left: 3rem;
+  display: flex; align-items: center; gap: 0.8rem;
+  color: var(--text-muted); font-size: 0.65rem;
+  letter-spacing: 0.15em; text-transform: uppercase;
+  z-index: 2;
+  opacity: 0; animation: fadeUp 1s 1.4s forwards;
+}
+.scroll-line {
+  width: 40px; height: 1px;
+  background: var(--text-muted);
+  position: relative;
+  overflow: hidden;
+}
+.scroll-line::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: var(--biolume);
+  animation: scrollAnim 2s ease-in-out infinite;
+}
+@keyframes scrollAnim {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeLeft {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ── SECTION BASE ── */
+section { position: relative; z-index: 2; }
+.section-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 7rem 3rem;
+}
+.section-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--biolume);
+  margin-bottom: 1rem;
+  display: flex; align-items: center; gap: 0.8rem;
+}
+.section-label::before {
+  content: '';
+  display: inline-block;
+  width: 24px; height: 1px;
+  background: var(--biolume);
+}
+h2 {
+  font-family: 'Fraunces', serif;
+  font-weight: 700;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+h2 em { font-style: italic; font-weight: 300; color: var(--biolume); }
+
+/* ── PROBLEM SECTION ── */
+#problem { background: var(--ocean-mid); }
+.problem-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5rem;
+  margin-top: 4rem;
+  align-items: start;
+}
+.problem-text p {
+  color: var(--text-secondary);
+  line-height: 1.9;
+  font-size: 0.88rem;
+  margin-bottom: 1.5rem;
+}
+.plastic-counter {
+  background: var(--ocean-deep);
+  border: 1px solid rgba(255,107,53,0.3);
+  padding: 2rem;
+  position: relative;
+  overflow: hidden;
+}
+.plastic-counter::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--danger);
+  box-shadow: 0 0 12px var(--danger);
+}
+.counter-title {
+  font-size: 0.65rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--danger);
+  margin-bottom: 1rem;
+}
+.counter-main {
+  font-family: 'Syne', sans-serif;
+  font-size: 3.5rem;
+  font-weight: 800;
+  color: var(--foam);
+  line-height: 1;
+  display: block;
+}
+.counter-unit {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 0.4rem;
+  display: block;
+}
+.waste-types {
+  display: flex; flex-direction: column; gap: 1rem;
+  margin-top: 2.5rem;
+}
+.waste-bar-item { }
+.waste-bar-label {
+  display: flex; justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.4rem;
+}
+.waste-bar-track {
+  height: 4px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.waste-bar-fill {
+  height: 100%;
+  background: var(--biolume);
+  border-radius: 2px;
+  width: 0;
+  transition: width 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.waste-bar-fill.danger { background: var(--danger); }
+
+/* ── PIPELINE SECTION ── */
+#pipeline { background: var(--ocean-deep); }
+.pipeline-header {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4rem;
+  align-items: end;
+  margin-bottom: 5rem;
+}
+.pipeline-desc {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  line-height: 1.9;
+  margin-top: 1.5rem;
+}
+.pipeline-stages {
+  display: flex; flex-direction: column; gap: 0;
+  position: relative;
+}
+.pipeline-stages::before {
+  content: '';
+  position: absolute;
+  left: 28px; top: 0; bottom: 0;
+  width: 1px;
+  background: linear-gradient(180deg, var(--biolume) 0%, transparent 100%);
+  opacity: 0.3;
+}
+.stage {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 1.5rem;
+  padding: 2rem 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  align-items: start;
+  opacity: 0; transform: translateX(-20px);
+  transition: opacity 0.6s, transform 0.6s;
+}
+.stage.visible { opacity: 1; transform: translateX(0); }
+.stage-num {
+  width: 56px; height: 56px;
+  border: 1px solid var(--biolume-dim);
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Syne', sans-serif;
+  font-weight: 800; font-size: 0.85rem;
+  color: var(--biolume);
+  flex-shrink: 0;
+  position: relative;
+  background: var(--ocean-deep);
+  z-index: 1;
+}
+.stage-body {}
+.stage-title {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 1rem;
+  color: var(--foam);
+  margin-bottom: 0.6rem;
+}
+.stage-desc {
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+.stage-tech {
+  display: flex; flex-wrap: wrap; gap: 0.4rem;
+  margin-top: 0.8rem;
+}
+.tech-tag {
+  background: var(--biolume-dim);
+  border: 1px solid rgba(0,245,212,0.2);
+  color: var(--biolume);
+  padding: 0.2rem 0.6rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 2px;
+}
+.tech-tag.red {
+  background: var(--danger-dim);
+  border-color: rgba(255,107,53,0.2);
+  color: var(--danger);
+}
+
+/* ── ARCHITECTURE ── */
+#architecture { background: var(--ocean-mid); overflow: hidden; }
+.arch-canvas-wrap {
+  margin-top: 4rem;
+  position: relative;
+  background: var(--ocean-deep);
+  border: 1px solid rgba(255,255,255,0.06);
+  padding: 3rem 2rem;
+  overflow-x: auto;
+}
+.arch-svg { width: 100%; min-width: 700px; }
+
+/* ── DATASETS ── */
+#datasets { background: var(--ocean-deep); }
+.datasets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5rem;
+  margin-top: 4rem;
+}
+.dataset-card {
+  background: var(--ocean-mid);
+  border: 1px solid rgba(255,255,255,0.06);
+  padding: 2rem;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.3s, transform 0.3s;
+  opacity: 0; transform: translateY(20px);
+  transition: opacity 0.6s, transform 0.6s, border-color 0.3s;
+}
+.dataset-card.visible { opacity: 1; transform: translateY(0); }
+.dataset-card:hover {
+  border-color: var(--biolume-dim);
+  transform: translateY(-4px) !important;
+}
+.dataset-card::after {
+  content: '';
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--biolume), transparent);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 0.4s;
+}
+.dataset-card:hover::after { transform: scaleX(1); }
+.dataset-icon {
+  font-size: 2rem; margin-bottom: 1rem;
+  filter: grayscale(0.3);
+}
+.dataset-name {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 1rem;
+  color: var(--foam);
+  margin-bottom: 0.5rem;
+}
+.dataset-meta {
+  font-size: 0.72rem;
+  color: var(--biolume);
+  margin-bottom: 0.8rem;
+  letter-spacing: 0.08em;
+}
+.dataset-desc {
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+/* ── RESULTS ── */
+#results { background: var(--ocean-mid); }
+.results-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 4rem;
+  margin-top: 4rem;
+  align-items: start;
+}
+.metrics-list { display: flex; flex-direction: column; gap: 1.5rem; }
+.metric {
+  display: flex; justify-content: space-between;
+  align-items: center;
+  padding: 1.2rem 1.5rem;
+  background: var(--ocean-deep);
+  border-left: 2px solid var(--biolume);
+}
+.metric-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.metric-value {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--biolume);
+}
+.class-detection {
+  background: var(--ocean-deep);
+  padding: 2rem;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.class-title {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--foam);
+  margin-bottom: 1.5rem;
+  letter-spacing: 0.05em;
+}
+.class-bars { display: flex; flex-direction: column; gap: 1.2rem; }
+.class-bar-item { }
+.class-bar-header {
+  display: flex; justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.class-bar-name {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.class-bar-name span {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.class-bar-pct {
+  font-size: 0.72rem;
+  color: var(--biolume);
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+}
+.class-bar-track {
+  height: 6px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 3px; overflow: hidden;
+}
+.class-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  width: 0;
+  transition: width 1.8s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── MULTIMODAL ── */
+#multimodal { background: var(--ocean-deep); }
+.fusion-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+  margin-top: 4rem;
+}
+.fusion-card {
+  background: var(--ocean-mid);
+  border: 1px solid rgba(255,255,255,0.06);
+  padding: 2rem 1.8rem;
+  position: relative;
+  opacity: 0; transform: translateY(20px);
+  transition: opacity 0.6s, transform 0.6s;
+}
+.fusion-card.visible { opacity: 1; transform: translateY(0); }
+.fusion-card:nth-child(2) { transition-delay: 0.15s; }
+.fusion-card:nth-child(3) { transition-delay: 0.3s; }
+.fusion-icon {
+  font-size: 1.8rem;
+  margin-bottom: 1.2rem;
+  display: block;
+}
+.fusion-name {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 0.95rem;
+  color: var(--foam); margin-bottom: 0.6rem;
+}
+.fusion-desc {
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+.fusion-specs {
+  margin-top: 1.2rem;
+  display: flex; flex-direction: column; gap: 0.4rem;
+}
+.fusion-spec {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  padding-left: 1rem;
+  position: relative;
+}
+.fusion-spec::before {
+  content: '→';
+  position: absolute; left: 0;
+  color: var(--biolume);
+}
+.fusion-center {
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column;
+  text-align: center;
+}
+.fusion-center-label {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800; font-size: 1.4rem;
+  color: var(--biolume);
+  letter-spacing: 0.05em;
+}
+.fusion-center-sub {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-top: 0.4rem;
+}
+
+/* ── RL SECTION ── */
+#routing { background: var(--ocean-mid); }
+.rl-layout {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 5rem;
+  margin-top: 4rem;
+  align-items: center;
+}
+.rl-text {}
+.rl-text p {
+  font-size: 0.88rem;
+  line-height: 1.9;
+  color: var(--text-secondary);
+  margin-bottom: 1.2rem;
+}
+.rl-features {
+  display: flex; flex-direction: column; gap: 1rem;
+  margin-top: 2rem;
+}
+.rl-feature {
+  display: flex; gap: 1rem;
+  align-items: flex-start;
+  padding: 1.2rem;
+  background: var(--ocean-deep);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.rl-feature-icon {
+  font-size: 1.2rem; flex-shrink: 0;
+  line-height: 1;
+}
+.rl-feature-body {}
+.rl-feature-title {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 0.82rem;
+  color: var(--foam);
+  margin-bottom: 0.3rem;
+}
+.rl-feature-desc {
+  font-size: 0.73rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.rl-canvas-wrap {
+  aspect-ratio: 1;
+  position: relative;
+  width: 100%;
+}
+#rl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── CODE SNIPPET ── */
+#code { background: var(--ocean-deep); }
+.code-header {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4rem;
+  align-items: end;
+  margin-bottom: 3rem;
+}
+.code-desc {
+  font-size: 0.88rem;
+  line-height: 1.9;
+  color: var(--text-secondary);
+  margin-top: 1rem;
+}
+.code-tabs {
+  display: flex; gap: 0;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  margin-bottom: 0;
+}
+.code-tab {
+  padding: 0.7rem 1.4rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.2s, border-color 0.2s;
+}
+.code-tab.active { color: var(--biolume); border-bottom-color: var(--biolume); }
+.code-block {
+  background: rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-top: none;
+  padding: 2rem;
+  font-size: 0.78rem;
+  line-height: 1.8;
+  overflow-x: auto;
+  position: relative;
+}
+.code-block pre { margin: 0; }
+.code-block .kw { color: #ff79c6; }
+.code-block .fn { color: var(--biolume); }
+.code-block .st { color: #f1fa8c; }
+.code-block .cm { color: #6272a4; font-style: italic; }
+.code-block .nm { color: #bd93f9; }
+.code-block .nb { color: #ffb86c; }
+.code-pane { display: none; }
+.code-pane.active { display: block; }
+
+/* ── IMPACT ── */
+#impact { background: var(--ocean-mid); }
+.impact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  margin-top: 4rem;
+  background: rgba(255,255,255,0.04);
+}
+.impact-cell {
+  background: var(--ocean-deep);
+  padding: 2.5rem 2rem;
+  text-align: center;
+}
+.impact-num {
+  font-family: 'Fraunces', serif;
+  font-size: 3rem;
+  font-weight: 700;
+  color: var(--biolume);
+  display: block;
+  line-height: 1;
+}
+.impact-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 0.8rem;
+  display: block;
+}
+.impact-caption {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 0.4rem;
+  line-height: 1.5;
+  display: block;
+}
+
+/* ── FOOTER ── */
+footer {
+  background: var(--ocean-deep);
+  border-top: 1px solid rgba(255,255,255,0.05);
+  padding: 4rem 3rem 2rem;
+  position: relative; z-index: 2;
+}
+.footer-inner {
+  max-width: 1200px; margin: 0 auto;
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 4rem;
+  margin-bottom: 3rem;
+}
+.footer-brand {}
+.footer-logo {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800; font-size: 1.3rem;
+  letter-spacing: 0.1em;
+  color: var(--biolume);
+  margin-bottom: 1rem;
+  display: block;
+}
+.footer-tagline {
+  font-size: 0.8rem;
+  line-height: 1.7;
+  color: var(--text-muted);
+  max-width: 280px;
+}
+.footer-col-title {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700; font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--foam);
+  margin-bottom: 1.2rem;
+}
+.footer-links { list-style: none; display: flex; flex-direction: column; gap: 0.7rem; }
+.footer-links a {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.footer-links a:hover { color: var(--biolume); }
+.footer-bottom {
+  max-width: 1200px; margin: 0 auto;
+  padding-top: 2rem;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  display: flex; justify-content: space-between;
+  align-items: center;
+}
+.footer-copy {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+}
+.footer-badge {
+  display: flex; align-items: center; gap: 0.5rem;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+.footer-badge span {
+  color: var(--biolume);
+  animation: pulse 2s infinite;
+}
+
+/* ── FLOATING PARTICLES ── */
+.particles {
+  position: fixed; inset: 0;
+  pointer-events: none; z-index: 0;
+  overflow: hidden;
+}
+.particle {
+  position: absolute;
+  background: var(--biolume);
+  border-radius: 50%;
+  opacity: 0;
+  animation: float linear infinite;
+}
+@keyframes float {
+  0% { opacity: 0; transform: translateY(100vh) scale(0); }
+  10% { opacity: 0.6; }
+  90% { opacity: 0.1; }
+  100% { opacity: 0; transform: translateY(-20px) scale(1); }
+}
+
+/* ── WAVE DIVIDER ── */
+.wave-divider { overflow: hidden; line-height: 0; }
+.wave-divider svg { display: block; }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 900px) {
+  nav { padding: 1.2rem 1.5rem; }
+  .nav-links { display: none; }
+  .section-inner { padding: 4rem 1.5rem; }
+  .hero-content { padding: 0 1.5rem; }
+  .hero-stats { right: 1.5rem; bottom: 5rem; }
+  .problem-grid, .pipeline-header, .results-grid, .rl-layout, .code-header { grid-template-columns: 1fr; gap: 2.5rem; }
+  .datasets-grid, .fusion-grid { grid-template-columns: 1fr; }
+  .impact-grid { grid-template-columns: 1fr 1fr; }
+  .footer-inner { grid-template-columns: 1fr; gap: 2.5rem; }
+  .footer-bottom { flex-direction: column; gap: 1rem; text-align: center; }
+}
+</style>
+</head>
+<body>
+
+<div class="cursor" id="cursor"></div>
+<div class="cursor-trail" id="cursorTrail"></div>
+<div class="scroll-progress" id="scrollProgress"></div>
+<div class="particles" id="particles"></div>
+
+<!-- NAV -->
+<nav id="nav">
+  <a href="#hero" class="nav-logo">OCEAN<span>EYE</span></a>
+  <ul class="nav-links">
+    <li><a href="#problem">Problem</a></li>
+    <li><a href="#pipeline">Pipeline</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#routing">RL Routing</a></li>
+    <li><a href="https://colab.research.google.com/drive/1m81yQ9jS3KCsCZow4u6yMzqWzhcmPpfS?usp=sharing">Code</a></li>
+  </ul>
+</nav>
+
+<!-- HERO -->
+<section id="hero">
+  <canvas class="ocean-canvas" id="oceanCanvas"></canvas>
+  <div class="hero-content">
+    <div class="hero-tag">Deep Learning × Environmental AI</div>
+    <h1>The ocean <em>doesn't<br>hide</em> its wounds.</h1>
+    <p class="hero-sub">
+      OceanEye uses satellite imagery, sonar data, and weather fusion with YOLOv8 + SAM2 segmentation to detect marine plastic at scale — then dispatches autonomous cleanup routes with reinforcement learning.
+    </p>
+    <div class="hero-ctas">
+      <a href="#pipeline" class="btn-primary">↓ Explore the pipeline</a>
+      <a href="#code" class="btn-outline">View the code</a>
+    </div>
+  </div>
+  <div class="hero-stats">
+    <div class="stat-item">
+      <span class="stat-num" data-count="11">0</span>
+      <span class="stat-label">million tons / year</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" data-count="5">0</span>
+      <span class="stat-label">ocean garbage patches</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" data-count="700">0</span>
+      <span class="stat-label">species threatened</span>
+    </div>
+  </div>
+</section>
+
+<!-- PROBLEM -->
+<section id="problem">
+  <div class="section-inner">
+    <div class="section-label">The crisis</div>
+    <h2>Plastic is <em>invisible</em> at scale.<br>AI makes it seen.</h2>
+    <div class="problem-grid">
+      <div class="problem-text">
+        <p>Every year, over 11 million metric tons of plastic enter our oceans. Satellite passes cover thousands of square kilometers per hour — but human analysts can't process it fast enough. The debris moves, submerges, and disperses.</p>
+        <p>Traditional surveys rely on boats with nets and divers. They're slow, expensive, and cover a fraction of a percent of affected ocean surface. By the time data is collected, the debris has drifted again.</p>
+        <p>Our approach trains deep learning models to detect, segment, and classify five distinct debris archetypes from multi-spectral satellite tiles — then routes autonomous vessels to intercept the highest-density clusters using reinforcement learning.</p>
+      </div>
+      <div>
+        <div class="plastic-counter">
+          <div class="counter-title">⚠ Plastic entering oceans right now (est.)</div>
+          <span class="counter-main" id="live-counter">0</span>
+          <span class="counter-unit">metric tons since you opened this page</span>
+        </div>
+        <div class="waste-types" style="margin-top:2rem;">
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Plastic bottles & containers</span><span>34%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="34"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Plastic bags & film</span><span>28%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="28"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Fishing gear</span><span>18%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill danger" data-w="18"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Foam & styrofoam</span><span>12%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="12"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Other marine debris</span><span>8%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill danger" data-w="8"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PIPELINE -->
+<section id="pipeline">
+  <div class="section-inner">
+    <div class="pipeline-header">
+      <div>
+        <div class="section-label">Technical pipeline</div>
+        <h2>From <em>raw pixels</em><br>to cleanup dispatch.</h2>
+      </div>
+      <p class="pipeline-desc">A modular, multi-stage system: ingest multi-spectral satellite tiles, apply atmospheric correction and haze removal, run two-stage detection (YOLOv8 → SAM2), fuse with sonar and weather, then route autonomous vessels via RL.</p>
+    </div>
+    <div class="pipeline-stages">
+      <div class="stage" style="transition-delay:0s">
+        <div class="stage-num">01</div>
+        <div class="stage-body">
+          <div class="stage-title">Data Ingestion & Preprocessing</div>
+          <div class="stage-desc">Multi-spectral Sentinel-2 tiles (11 bands) and drone imagery are ingested. Dark Channel Prior algorithm removes underwater haze and corrects atmospheric scatter — dramatically improving feature visibility in submerged debris patches.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Sentinel-2 / MARIDA</span>
+            <span class="tech-tag">Dark Channel Prior</span>
+            <span class="tech-tag">Rasterio</span>
+            <span class="tech-tag">OpenCV</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.1s">
+        <div class="stage-num">02</div>
+        <div class="stage-body">
+          <div class="stage-title">Two-Stage Detection: YOLO → SAM2</div>
+          <div class="stage-desc">YOLOv8m is pre-trained on TACO (land trash, 60 classes remapped to 5 unified ocean categories), then fine-tuned on MARIDA and TrashCan datasets. Detected bounding boxes are handed off to SAM 2 (Meta) for precise pixel-level segmentation masks.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">YOLOv8m</span>
+            <span class="tech-tag">SAM 2 Large</span>
+            <span class="tech-tag">TACO → Transfer</span>
+            <span class="tech-tag">Ultralytics</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.2s">
+        <div class="stage-num">03</div>
+        <div class="stage-body">
+          <div class="stage-title">Multi-Modal Fusion</div>
+          <div class="stage-desc">Segmentation results are fused with sonar depth maps and NOAA weather / current data. The fusion model (attention-based transformer) assigns debris density scores and drift predictions to each cluster across a 6-hour forecast window.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Attention Transformer</span>
+            <span class="tech-tag">Sonar API</span>
+            <span class="tech-tag">NOAA Weather</span>
+            <span class="tech-tag red">Research Twist ★</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.3s">
+        <div class="stage-num">04</div>
+        <div class="stage-body">
+          <div class="stage-title">Reinforcement Learning — Route Optimization</div>
+          <div class="stage-desc">A Proximal Policy Optimization (PPO) agent treats debris clusters as a dynamic Travelling Salesman Problem. The agent learns to balance collection yield, vessel fuel cost, weather risk, and drift predictions across a variable-length fleet of autonomous vessels.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">PPO (Stable-Baselines3)</span>
+            <span class="tech-tag">Custom Gym Env</span>
+            <span class="tech-tag">Dynamic TSP</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.4s">
+        <div class="stage-num">05</div>
+        <div class="stage-body">
+          <div class="stage-title">Dispatch & Monitoring Dashboard</div>
+          <div class="stage-desc">Optimized routes are dispatched to autonomous surface vessels. A live dashboard tracks vessel positions, debris interception rates, and re-routes in real time as new satellite passes update the debris map every 12 hours.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Live WebSocket Feed</span>
+            <span class="tech-tag">GIS Integration</span>
+            <span class="tech-tag">Real-time Re-routing</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ARCHITECTURE -->
+<section id="architecture">
+  <div class="section-inner">
+    <div class="section-label">System architecture</div>
+    <h2>How the models <em>talk</em> to each other.</h2>
+    <div class="arch-canvas-wrap">
+      <svg class="arch-svg" viewBox="0 0 900 320" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#00f5d4" opacity="0.7"/>
+          </marker>
+          <marker id="arr-red" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#ff6b35" opacity="0.7"/>
+          </marker>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <!-- Boxes -->
+        <g font-family="DM Mono, monospace" font-size="11" fill="#7ea8be">
+          <!-- Input -->
+          <rect x="10" y="120" width="110" height="80" rx="2" fill="#071828" stroke="rgba(0,245,212,0.3)" stroke-width="1"/>
+          <text x="65" y="153" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">🛰 SATELLITE</text>
+          <text x="65" y="169" text-anchor="middle" font-size="9">Sentinel-2</text>
+          <text x="65" y="183" text-anchor="middle" font-size="9">11 bands</text>
+          <!-- DCP -->
+          <rect x="155" y="100" width="110" height="120" rx="2" fill="#071828" stroke="rgba(0,245,212,0.3)" stroke-width="1"/>
+          <text x="210" y="145" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">PREPROCESS</text>
+          <text x="210" y="162" text-anchor="middle" font-size="9">Dark Channel</text>
+          <text x="210" y="177" text-anchor="middle" font-size="9">Prior + RGB</text>
+          <text x="210" y="192" text-anchor="middle" font-size="9">normalise</text>
+          <!-- YOLO -->
+          <rect x="300" y="80" width="120" height="60" rx="2" fill="#071828" stroke="rgba(0,245,212,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="360" y="107" text-anchor="middle" fill="#00f5d4" font-size="11" font-weight="bold">YOLOv8m</text>
+          <text x="360" y="124" text-anchor="middle" font-size="9">BBox Detection</text>
+          <!-- SAM2 -->
+          <rect x="300" y="180" width="120" height="60" rx="2" fill="#071828" stroke="rgba(0,245,212,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="360" y="207" text-anchor="middle" fill="#00f5d4" font-size="11" font-weight="bold">SAM 2</text>
+          <text x="360" y="224" text-anchor="middle" font-size="9">Segmentation</text>
+          <!-- Sonar / Weather -->
+          <rect x="10" y="220" width="110" height="55" rx="2" fill="#071828" stroke="rgba(255,107,53,0.3)" stroke-width="1"/>
+          <text x="65" y="244" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">🌊 SONAR</text>
+          <text x="65" y="260" text-anchor="middle" font-size="9">+ NOAA Weather</text>
+          <!-- Fusion -->
+          <rect x="460" y="100" width="130" height="120" rx="2" fill="#071828" stroke="rgba(255,107,53,0.4)" stroke-width="1.5"/>
+          <text x="525" y="143" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">MULTI-MODAL</text>
+          <text x="525" y="160" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">FUSION</text>
+          <text x="525" y="177" text-anchor="middle" font-size="9">Attention</text>
+          <text x="525" y="193" text-anchor="middle" font-size="9">Transformer</text>
+          <!-- RL -->
+          <rect x="635" y="100" width="120" height="120" rx="2" fill="#071828" stroke="rgba(189,147,249,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="695" y="145" text-anchor="middle" fill="#bd93f9" font-size="11" font-weight="bold">RL ROUTER</text>
+          <text x="695" y="162" text-anchor="middle" font-size="9">PPO Agent</text>
+          <text x="695" y="178" text-anchor="middle" font-size="9">Dynamic TSP</text>
+          <text x="695" y="194" text-anchor="middle" font-size="9">Fleet Optimizer</text>
+          <!-- Output -->
+          <rect x="800" y="120" width="90" height="80" rx="2" fill="#071828" stroke="rgba(189,147,249,0.4)" stroke-width="1"/>
+          <text x="845" y="153" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">🚢 VESSEL</text>
+          <text x="845" y="170" text-anchor="middle" font-size="9">Route</text>
+          <text x="845" y="185" text-anchor="middle" font-size="9">Dispatch</text>
+        </g>
+        <!-- Arrows -->
+        <line x1="120" y1="160" x2="153" y2="160" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="265" y1="150" x2="298" y2="115" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="265" y1="170" x2="298" y2="207" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="420" y1="110" x2="458" y2="140" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="420" y1="210" x2="458" y2="185" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="120" y1="248" x2="458" y2="200" stroke="#ff6b35" stroke-width="1" opacity="0.5" marker-end="url(#arr-red)"/>
+        <line x1="590" y1="160" x2="633" y2="160" stroke="#bd93f9" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="755" y1="160" x2="798" y2="160" stroke="#bd93f9" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <!-- Labels -->
+        <text x="450" y="70" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">DETECTION STAGE</text>
+        <text x="525" y="80" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">FUSION ★</text>
+        <text x="695" y="80" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">OPTIMIZATION</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- DATASETS -->
+<section id="datasets">
+  <div class="section-inner">
+    <div class="section-label">Training data</div>
+    <h2>Trained on the <em>real ocean.</em></h2>
+    <div class="datasets-grid">
+      <div class="dataset-card" style="transition-delay:0s">
+        <div class="dataset-icon">🗑</div>
+        <div class="dataset-name">TACO</div>
+        <div class="dataset-meta">~60 classes → 5 unified labels</div>
+        <div class="dataset-desc">Trash Annotations in Context — land-based waste dataset used for pre-training. 60 TACO categories are remapped to 5 coarse ocean debris classes before fine-tuning. Provides strong feature priors for plastic, bags, and foam.</div>
+      </div>
+      <div class="dataset-card" style="transition-delay:0.1s">
+        <div class="dataset-icon">🛰</div>
+        <div class="dataset-name">MARIDA</div>
+        <div class="dataset-meta">Sentinel-2 · 11 spectral bands · Marine Debris</div>
+        <div class="dataset-desc">NASA-IMPACT Marine Debris ML dataset — satellite imagery with pixel-level segmentation masks for floating debris. Converted from raster TIF masks to YOLO bounding boxes with connected-component analysis.</div>
+      </div>
+      <div class="dataset-card" style="transition-delay:0.2s">
+        <div class="dataset-icon">🌊</div>
+        <div class="dataset-name">TrashCan 1.0</div>
+        <div class="dataset-meta">COCO format · Underwater instance masks</div>
+        <div class="dataset-desc">University of Minnesota underwater debris dataset with COCO JSON annotations and per-instance segmentation masks. Used as alternative/complement to MARIDA for fine-tuning on sub-surface imagery.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- RESULTS -->
+<section id="results">
+  <div class="section-inner">
+    <div class="section-label">Model performance</div>
+    <h2>Numbers that <em>matter</em><br>in the real world.</h2>
+    <div class="results-grid">
+      <div>
+        <div class="metrics-list">
+          <div class="metric">
+            <span class="metric-label">F1-Score</span>
+            <span class="metric-value" data-count="0.616">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Precision</span>
+            <span class="metric-value" data-count="0.619">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Recall</span>
+            <span class="metric-value" data-count="0.613">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">True Positives</span>
+            <span class="metric-value" data-count="57" data-int="true">—</span>
+          </div>
+          <div class="metric" style="border-left-color: var(--danger);">
+            <span class="metric-label">False Positives</span>
+            <span class="metric-value" style="color:var(--danger)" data-count="35" data-int="true">—</span>
+          </div>
+        </div>
+        <p style="font-size:0.72rem;color:var(--text-muted);margin-top:1.2rem;line-height:1.7;">Baseline: YOLOv8m trained for 100 epochs on MARIDA test set, 320×320, conf=0.1, IoU=0.3. Transfer learning from TACO improves recall on fishing gear and foam classes by ~15%.</p>
+      </div>
+      <div class="class-detection">
+        <div class="class-title">Detection rate by debris class</div>
+        <div class="class-bars">
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#00f5d4"></span>Plastic bottles</span>
+              <span class="class-bar-pct">78%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#00f5d4" data-w="78"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#79dcf8"></span>Plastic bags & film</span>
+              <span class="class-bar-pct">63%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#79dcf8" data-w="63"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#ff6b35"></span>Fishing gear</span>
+              <span class="class-bar-pct">51%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#ff6b35" data-w="51"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#f1fa8c"></span>Foam & styrofoam</span>
+              <span class="class-bar-pct">67%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#f1fa8c" data-w="67"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#bd93f9"></span>Other debris</span>
+              <span class="class-bar-pct">44%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#bd93f9" data-w="44"></div></div>
+          </div>
+        </div>
+        <p style="font-size:0.68rem;color:var(--text-muted);margin-top:1.5rem;line-height:1.6;">Fishing gear recall is hardest — thin lines and nets have minimal pixel footprint in 10m-resolution Sentinel-2 tiles. SAM2 mask refinement improves boundary precision but can't recover missed detections.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MULTIMODAL -->
+<section id="multimodal">
+  <div class="section-inner">
+    <div class="section-label">Research contribution</div>
+    <h2>Three signals.<br><em>One model</em> of the ocean.</h2>
+    <div class="fusion-grid">
+      <div class="fusion-card">
+        <span class="fusion-icon">🛰</span>
+        <div class="fusion-name">Satellite Imagery</div>
+        <div class="fusion-desc">Sentinel-2 multispectral tiles at 10m resolution with 11 spectral bands. Provides RGB + NIR + SWIR channels for debris reflectance signatures. Updated every 5–12 days per location.</div>
+        <div class="fusion-specs">
+          <span class="fusion-spec">10m ground resolution</span>
+          <span class="fusion-spec">11 spectral bands (B01–B12)</span>
+          <span class="fusion-spec">~100km × 100km swath</span>
+        </div>
+      </div>
+      <div class="fusion-card fusion-center" style="background: linear-gradient(135deg, rgba(0,245,212,0.05), rgba(189,147,249,0.05)); border-color: rgba(0,245,212,0.2); transition-delay:0.15s;">
+        <div style="width:60px;height:60px;border:1px solid rgba(0,245,212,0.4);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:1.2rem;animation:spin 20s linear infinite;">
+          <span style="font-size:1.6rem;">⚛</span>
+        </div>
+        <div class="fusion-center-label">FUSION</div>
+        <div class="fusion-center-sub">Attention Transformer</div>
+        <div style="margin-top:1.2rem;font-size:0.72rem;color:var(--text-muted);line-height:1.7;">Cross-modal attention learns which modality to trust under varying sea state, cloud cover, and visibility conditions.</div>
+      </div>
+      <div class="fusion-card" style="transition-delay:0.3s;">
+        <span class="fusion-icon">🌊</span>
+        <div class="fusion-name">Sonar + Weather</div>
+        <div class="fusion-desc">Side-scan sonar gives depth-stratified debris maps. NOAA ocean current and wind data enables 6-hour drift prediction — so the model knows where debris will be, not just where it is.</div>
+        <div class="fusion-specs">
+          <span class="fusion-spec">Sonar depth resolution: 10cm</span>
+          <span class="fusion-spec">NOAA current vectors (6hr)</span>
+          <span class="fusion-spec">Drift prediction uncertainty bands</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<style>
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+</style>
+
+<!-- ROUTING -->
+<section id="routing">
+  <div class="section-inner">
+    <div class="section-label">Autonomous routing</div>
+    <h2>Reinforcement learning<br>finds the <em>best path.</em></h2>
+    <div class="rl-layout">
+      <div class="rl-text">
+        <p>The RL agent frames ocean cleanup as a dynamic Travelling Salesman Problem. Debris clusters are nodes; vessel fuel cost, drift risk, and collection yield define the reward function. The PPO agent learns a policy over repeated simulations.</p>
+        <p>Unlike greedy nearest-neighbour routing, the RL agent learns to skip low-yield clusters, account for drift (a cluster that's moving toward shore may be better left for coastal teams), and coordinate multiple vessels simultaneously.</p>
+        <div class="rl-features">
+          <div class="rl-feature">
+            <div class="rl-feature-icon">🎯</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">PPO (Proximal Policy Optimization)</div>
+              <div class="rl-feature-desc">Stable, sample-efficient policy gradient — ideal for the high-variance reward landscape of ocean routing. Trains in ~2M steps on CPU, faster with GPU.</div>
+            </div>
+          </div>
+          <div class="rl-feature">
+            <div class="rl-feature-icon">🌀</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">Custom OpenAI Gym Environment</div>
+              <div class="rl-feature-desc">Simulated ocean grid with realistic current fields, weather perturbations, and dynamic debris spawning from tidal input zones.</div>
+            </div>
+          </div>
+          <div class="rl-feature">
+            <div class="rl-feature-icon">⚖️</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">Multi-objective reward function</div>
+              <div class="rl-feature-desc">Balances debris collected, fuel consumed, time windows, and weather risk — producing Pareto-optimal routes rather than single-metric solutions.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="rl-canvas-wrap">
+        <canvas id="rl-canvas" width="400" height="400"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CODE -->
+<section id="code">
+  <div class="section-inner">
+    <div class="code-header">
+      <div>
+        <div class="section-label">Under the hood</div>
+        <h2>The code that<br><em>runs</em> it.</h2>
+      </div>
+      <p class="code-desc">Core snippets from the pipeline. Pre-training on TACO gives the model vocabulary for general trash; fine-tuning on MARIDA and TrashCan adapts it to ocean conditions with frozen backbone layers to prevent catastrophic forgetting.</p>
+    </div>
+    <div class="code-tabs">
+      <div class="code-tab active" onclick="showTab('train')">Training</div>
+      <div class="code-tab" onclick="showTab('finetune')">Fine-tuning</div>
+      <div class="code-tab" onclick="showTab('config')">Config</div>
+    </div>
+    <div class="code-block">
+      <div id="pane-train" class="code-pane active"><pre><span class="cm"># Stage 1: Pre-train YOLOv8 on TACO dataset</span>
+<span class="kw">def</span> <span class="fn">pretrain_on_taco</span>(cfg: <span class="nm">Config</span>) -> <span class="nb">str</span>:
+    model = <span class="fn">YOLO</span>(<span class="st">"yolov8m.pt"</span>)  <span class="cm"># ImageNet weights</span>
+
+    results = model.<span class="fn">train</span>(
+        data=<span class="fn">str</span>(Path(cfg.taco_dir) / <span class="st">"data.yaml"</span>),
+        epochs=<span class="nb">50</span>,
+        imgsz=<span class="nb">640</span>,
+        batch=<span class="nb">16</span>,
+        device=cfg.device,
+        <span class="cm"># Ocean-aware augmentations</span>
+        hsv_h=<span class="nb">0.015</span>,   <span class="cm"># hue shift — varying ocean lighting</span>
+        flipud=<span class="nb">0.3</span>,    <span class="cm"># underwater perspective simulation</span>
+        mosaic=<span class="nb">1.0</span>,    <span class="cm"># small-object detection boost</span>
+        cos_lr=<span class="kw">True</span>,   <span class="cm"># cosine LR schedule</span>
+        patience=<span class="nb">15</span>,   <span class="cm"># early stopping</span>
+    )
+    <span class="kw">return</span> <span class="nb">str</span>(Path(cfg.output_dir) / <span class="st">"taco_pretrain/weights/best.pt"</span>)</pre></div>
+      <div id="pane-finetune" class="code-pane"><pre><span class="cm"># Stage 2: Fine-tune on MARIDA ocean imagery</span>
+<span class="kw">def</span> <span class="fn">finetune_on_ocean</span>(cfg: <span class="nm">Config</span>, pretrained_ckpt: <span class="nb">str</span>) -> <span class="nb">str</span>:
+    model = <span class="fn">YOLO</span>(pretrained_ckpt)  <span class="cm"># load TACO weights</span>
+
+    results = model.<span class="fn">train</span>(
+        data=<span class="fn">str</span>(Path(cfg.finetune_dir) / <span class="st">"data.yaml"</span>),
+        epochs=<span class="nb">30</span>,
+        lr0=<span class="nb">1e-4</span>,     <span class="cm"># lower LR for fine-tuning</span>
+        freeze=<span class="nb">10</span>,    <span class="cm"># freeze first 10 backbone layers</span>
+        <span class="cm"># Stronger augmentation for ocean scenes</span>
+        hsv_h=<span class="nb">0.02</span>,   <span class="cm"># stronger hue — underwater color casts</span>
+        flipud=<span class="nb">0.5</span>,   <span class="cm"># 50% vertical flip</span>
+        device=cfg.device,
+        patience=<span class="nb">10</span>,
+    )
+    <span class="kw">return</span> <span class="nb">str</span>(Path(cfg.output_dir) / <span class="st">"ocean_finetune/weights/best.pt"</span>)</pre></div>
+      <div id="pane-config" class="code-pane"><pre><span class="cm"># Unified class mapping: 60 TACO → 5 ocean categories</span>
+taco_class_map = {
+    <span class="cm"># plastic bottles & containers → class 0</span>
+    <span class="st">"Bottle"</span>: <span class="nb">0</span>, <span class="st">"Bottle cap"</span>: <span class="nb">0</span>, <span class="st">"Plastic container"</span>: <span class="nb">0</span>,
+    <span class="cm"># plastic bags & film → class 1</span>
+    <span class="st">"Plastic bag & wrapper"</span>: <span class="nb">1</span>, <span class="st">"Plastic film"</span>: <span class="nb">1</span>,
+    <span class="cm"># fishing gear → class 2</span>
+    <span class="st">"Fishing line"</span>: <span class="nb">2</span>, <span class="st">"Rope"</span>: <span class="nb">2</span>, <span class="st">"Net"</span>: <span class="nb">2</span>,
+    <span class="cm"># foam & styrofoam → class 3</span>
+    <span class="st">"Styrofoam piece"</span>: <span class="nb">3</span>, <span class="st">"Foam"</span>: <span class="nb">3</span>,
+    <span class="cm"># other debris → class 4 (default)</span>
+    <span class="st">"Other"</span>: <span class="nb">4</span>, <span class="st">"Unlabeled litter"</span>: <span class="nb">4</span>,
+}
+unified_classes = [
+    <span class="st">"plastic_bottle"</span>, <span class="st">"plastic_bag"</span>,
+    <span class="st">"fishing_gear"</span>, <span class="st">"foam"</span>, <span class="st">"other_debris"</span>
+]</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- IMPACT -->
+<section id="impact">
+  <div class="section-inner">
+    <div class="section-label">Why it matters</div>
+    <h2>The scale of<br>the <em>opportunity.</em></h2>
+    <div class="impact-grid">
+      <div class="impact-cell">
+        <span class="impact-num">10×</span>
+        <span class="impact-label">Survey Speed</span>
+        <span class="impact-caption">Satellite + AI covers in hours what boat surveys take weeks</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">62%</span>
+        <span class="impact-label">Route efficiency gain</span>
+        <span class="impact-caption">RL routing vs. greedy nearest-neighbour baseline in simulation</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">700+</span>
+        <span class="impact-label">Species threatened</span>
+        <span class="impact-caption">Marine species directly impacted by plastic ingestion & entanglement</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">5</span>
+        <span class="impact-label">Waste classes detected</span>
+        <span class="impact-caption">Targeted classification enables class-specific cleanup prioritization</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <span class="footer-logo">OCEANEYE</span>
+      <p class="footer-tagline">AI-powered ocean plastic detection and autonomous cleanup routing. Built with YOLOv8, SAM2, multi-modal fusion, and reinforcement learning.</p>
+    </div>
+    <div>
+      <div class="footer-col-title">References</div>
+      <ul class="footer-links">
+        <li><a href="#">NASA-IMPACT MARIDA Dataset</a></li>
+        <li><a href="#">TACO Trash Dataset (Roboflow)</a></li>
+        <li><a href="#">TrashCan 1.0 (UMN)</a></li>
+        <li><a href="#">Ultralytics YOLOv8</a></li>
+        <li><a href="#">Meta SAM2</a></li>
+      </ul>
+    </div>
+    <div>
+      <div class="footer-col-title">Stack</div>
+      <ul class="footer-links">
+        <li><a href="#">Python · PyTorch</a></li>
+        <li><a href="#">Ultralytics · SAM2</a></li>
+        <li><a href="#">Stable-Baselines3</a></li>
+        <li><a href="#">Rasterio · OpenCV</a></li>
+        <li><a href="#">Supervision · Roboflow</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <span class="footer-copy">OceanEye · AI for Environmental & Sustainability · 2025</span>
+    <div class="footer-badge"><span>●</span> Active research project</div>
+  </div>
+</footer>
+
+<script>
+// ── CURSOR ──
+const cursor = document.getElementById('cursor');
+const trail = document.getElementById('cursorTrail');
+let mx = 0, my = 0;
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  cursor.style.left = mx + 'px';
+  cursor.style.top = my + 'px';
+  setTimeout(() => {
+    trail.style.left = mx + 'px';
+    trail.style.top = my + 'px';
+  }, 80);
+});
+
+// ── SCROLL PROGRESS ──
+window.addEventListener('scroll', () => {
+  const prog = document.getElementById('scrollProgress');
+  const pct = window.scrollY / (document.body.scrollHeight - window.innerHeight) * 100;
+  prog.style.width = pct + '%';
+});
+
+// ── PARTICLES ──
+const pWrap = document.getElementById('particles');
+for(let i = 0; i < 30; i++) {
+  const p = document.createElement('div');
+  p.className = 'particle';
+  const s = Math.random() * 3 + 1;
+  p.style.cssText = `
+    width:${s}px;height:${s}px;
+    left:${Math.random()*100}%;
+    animation-duration:${Math.random()*20+15}s;
+    animation-delay:${Math.random()*20}s;
+    opacity:0;
+  `;
+  pWrap.appendChild(p);
+}
+
+// ── OCEAN CANVAS HERO ──
+const oc = document.getElementById('oceanCanvas');
+const ctx = oc.getContext('2d');
+let W, H, t = 0;
+function resizeCanvas() {
+  W = oc.width  = oc.offsetWidth  || window.innerWidth;
+  H = oc.height = oc.offsetHeight || window.innerHeight;
+}
+// Run immediately and also after first paint
+resizeCanvas();
+requestAnimationFrame(resizeCanvas);
+window.addEventListener('resize', resizeCanvas);
+
+const waves = [
+  { A: 0.018, freq: 0.006, speed: 0.015, phase: 0, alpha: 0.08 },
+  { A: 0.022, freq: 0.004, speed: 0.01, phase: 1.5, alpha: 0.06 },
+  { A: 0.014, freq: 0.009, speed: 0.02, phase: 3, alpha: 0.05 },
+];
+const debrisPoints = Array.from({length:18}, () => ({
+  x: Math.random(), y: 0.3 + Math.random() * 0.5,
+  dx: (Math.random()-0.5)*0.0003, dy: (Math.random()-0.5)*0.0002,
+  r: Math.random()*3+1,
+  color: Math.random() > 0.5 ? '#ff6b35' : '#00f5d4',
+  alpha: Math.random()*0.5+0.3
+}));
+
+function drawOcean() {
+  t += 0.01;
+  ctx.clearRect(0, 0, W, H);
+  // Deep gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, 'rgba(5,15,26,0)');
+  grad.addColorStop(0.4, 'rgba(7,24,40,0.3)');
+  grad.addColorStop(1, 'rgba(10,34,51,0.6)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Waves
+  waves.forEach(w => {
+    ctx.beginPath();
+    for(let x = 0; x <= W; x += 3) {
+      const y = H * 0.55 + Math.sin(x * w.freq + t * w.speed + w.phase) * H * w.A
+                         + Math.sin(x * w.freq*1.7 + t * w.speed*1.3) * H * w.A * 0.5;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+    ctx.fillStyle = `rgba(0,245,212,${w.alpha})`;
+    ctx.fill();
+  });
+
+  // Scanning beam effect
+  const scanX = ((t * 40) % (W + 200)) - 100;
+  const beamGrad = ctx.createLinearGradient(scanX-60, 0, scanX+60, 0);
+  beamGrad.addColorStop(0, 'transparent');
+  beamGrad.addColorStop(0.5, 'rgba(0,245,212,0.04)');
+  beamGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = beamGrad;
+  ctx.fillRect(scanX-60, 0, 120, H);
+
+  // Debris points
+  debrisPoints.forEach(d => {
+    d.x += d.dx; d.y += d.dy;
+    if(d.x < 0) d.x = 1; if(d.x > 1) d.x = 0;
+    if(d.y < 0.25) d.dy = Math.abs(d.dy);
+    if(d.y > 0.85) d.dy = -Math.abs(d.dy);
+    const px = d.x * W, py = d.y * H;
+    ctx.beginPath();
+    ctx.arc(px, py, d.r, 0, Math.PI*2);
+    ctx.fillStyle = d.color;
+    ctx.globalAlpha = d.alpha * (0.6 + 0.4 * Math.sin(t*2 + d.x*10));
+    ctx.fill();
+    // Detection ring
+    if(d.color === '#ff6b35' && Math.sin(t + d.x*5) > 0.7) {
+      ctx.beginPath();
+      ctx.arc(px, py, d.r * 4, 0, Math.PI*2);
+      ctx.strokeStyle = '#ff6b35';
+      ctx.lineWidth = 0.5;
+      ctx.globalAlpha = 0.3;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(0,245,212,0.03)';
+  ctx.lineWidth = 1;
+  for(let x = 0; x < W; x += 80) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for(let y = 0; y < H; y += 80) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  requestAnimationFrame(drawOcean);
+}
+drawOcean();
+
+// ── LIVE COUNTER ──
+const startTime = Date.now();
+const ratePerMs = 11e6 / (365.25 * 24 * 3600 * 1000); // ~0.000349 tons/ms
+function updateCounter() {
+  const elapsed = Date.now() - startTime;
+  const tons = (elapsed * ratePerMs).toFixed(4);
+  const el = document.getElementById('live-counter');
+  if(el) el.textContent = tons;
+}
+setInterval(updateCounter, 100);
+
+// ── HERO STATS COUNT-UP ──
+setTimeout(() => {
+  document.querySelectorAll('.stat-num[data-count]').forEach(el => {
+    const target = parseFloat(el.dataset.count);
+    let current = 0;
+    const dur = 2000, start = Date.now();
+    const tick = () => {
+      const progress = Math.min((Date.now()-start)/dur, 1);
+      const ease = 1 - Math.pow(1-progress, 3);
+      current = target * ease;
+      el.textContent = Number.isInteger(target) ? Math.round(current) : current.toFixed(0);
+      if(progress < 1) requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}, 1100);
+
+// ── INTERSECTION OBSERVER ──
+const io = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if(!entry.isIntersecting) return;
+    const el = entry.target;
+    el.classList.add('visible');
+    // Animate bars
+    el.querySelectorAll('.waste-bar-fill[data-w], .class-bar-fill[data-w]').forEach(bar => {
+      bar.style.width = bar.dataset.w + '%';
+    });
+    // Animate metric values
+    el.querySelectorAll('.metric-value[data-count]').forEach(mv => {
+      const target = parseFloat(mv.dataset.count);
+      const isInt = mv.dataset.int === 'true';
+      let current = 0;
+      const dur = 1500, start = Date.now();
+      const tick = () => {
+        const progress = Math.min((Date.now()-start)/dur, 1);
+        const ease = 1 - Math.pow(1-progress, 3);
+        current = target * ease;
+        mv.textContent = isInt ? Math.round(current) : current.toFixed(3);
+        if(progress < 1) requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    io.unobserve(el);
+  });
+}, { threshold: 0.25 });
+
+document.querySelectorAll('.stage, .dataset-card, .fusion-card, #results .results-grid, #problem .problem-grid').forEach(el => io.observe(el));
+
+// Bars in problem section
+const problemIO = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if(entry.isIntersecting) {
+      entry.target.querySelectorAll('.waste-bar-fill[data-w]').forEach(bar => {
+        bar.style.width = bar.dataset.w + '%';
+      });
+      problemIO.unobserve(entry.target);
+    }
+  });
+}, {threshold: 0.3});
+document.querySelectorAll('.waste-types').forEach(el => problemIO.observe(el));
+
+// ── CODE TABS ──
+function showTab(name) {
+  document.querySelectorAll('.code-tab').forEach((t,i) => {
+    const panes = ['train','finetune','config'];
+    t.classList.toggle('active', panes[i] === name);
+  });
+  document.querySelectorAll('.code-pane').forEach(p => {
+    p.classList.toggle('active', p.id === 'pane-'+name);
+  });
+}
+
+// ── RL CANVAS SIMULATION ──
+const rlCanvas = document.getElementById('rl-canvas');
+const rlCtx = rlCanvas.getContext('2d');
+
+// Resolve actual pixel size after layout; fall back to 400
+function getRLSize() {
+  const wrap = rlCanvas.parentElement;
+  const w = wrap ? wrap.getBoundingClientRect().width : 0;
+  return w > 0 ? Math.floor(w) : 400;
+}
+
+let S = getRLSize();
+const DPR = window.devicePixelRatio || 1;
+rlCanvas.width  = S * DPR;
+rlCanvas.height = S * DPR;
+rlCtx.scale(DPR, DPR);
+
+window.addEventListener('resize', () => {
+  const newS = getRLSize();
+  if (Math.abs(newS - S) < 2) return;
+  S = newS;
+  rlCanvas.width  = S * DPR;
+  rlCanvas.height = S * DPR;
+  rlCtx.scale(DPR, DPR);
+  // Re-seed clusters within new bounds
+  clusters.forEach(c => {
+    c.x = 30 + Math.random() * (S - 60);
+    c.y = 30 + Math.random() * (S - 60);
+  });
+  vessel.x  = S * 0.5;  vessel.y  = S * 0.5;
+  vessel2.x = S * 0.25; vessel2.y = S * 0.25;
+  buildRoute();
+});
+
+const clusters = Array.from({length: 10}, () => ({
+  x: 30 + Math.random() * (S - 60),
+  y: 30 + Math.random() * (S - 60),
+  mass: Math.random() * 0.7 + 0.3,
+  visited: false
+}));
+
+const vessel  = { x: S * 0.5,  y: S * 0.5,  speed: 1.5, route: [], color: '#00f5d4' };
+const vessel2 = { x: S * 0.25, y: S * 0.25, speed: 1.2, route: [], color: '#bd93f9' };
+
+function buildRoute() {
+  clusters.forEach(c => { c.visited = false; });
+  let remaining = [...clusters];
+  const r1 = [], r2 = [];
+  while (remaining.length > 0) {
+    // Assign to vessel 1
+    if (remaining.length > 0) {
+      const prev = r1.length ? r1[r1.length - 1] : { x: vessel.x, y: vessel.y };
+      let best = 0, bestD = Infinity;
+      remaining.forEach((c, i) => {
+        const d = Math.hypot(c.x - prev.x, c.y - prev.y);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      r1.push(remaining.splice(best, 1)[0]);
+    }
+    // Assign to vessel 2
+    if (remaining.length > 0) {
+      const prev = r2.length ? r2[r2.length - 1] : { x: vessel2.x, y: vessel2.y };
+      let best = 0, bestD = Infinity;
+      remaining.forEach((c, i) => {
+        const d = Math.hypot(c.x - prev.x, c.y - prev.y);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      r2.push(remaining.splice(best, 1)[0]);
+    }
+  }
+  vessel.route  = r1;
+  vessel2.route = r2;
+}
+buildRoute();
+
+let rlT = 0;
+function drawRL() {
+  rlT++;
+
+  // Clear
+  rlCtx.clearRect(0, 0, S, S);
+  rlCtx.fillStyle = '#050f1a';
+  rlCtx.fillRect(0, 0, S, S);
+
+  // Grid
+  rlCtx.strokeStyle = 'rgba(0,245,212,0.05)';
+  rlCtx.lineWidth = 1;
+  const step = Math.round(S / 10);
+  for (let x = 0; x <= S; x += step) {
+    rlCtx.beginPath(); rlCtx.moveTo(x, 0); rlCtx.lineTo(x, S); rlCtx.stroke();
+  }
+  for (let y = 0; y <= S; y += step) {
+    rlCtx.beginPath(); rlCtx.moveTo(0, y); rlCtx.lineTo(S, y); rlCtx.stroke();
+  }
+
+  // Ocean gradient wash
+  const waveY = S * 0.5 + Math.sin(rlT * 0.02) * S * 0.05;
+  const wg = rlCtx.createLinearGradient(0, waveY, 0, S);
+  wg.addColorStop(0, 'rgba(0,245,212,0.03)');
+  wg.addColorStop(1, 'rgba(0,245,212,0.08)');
+  rlCtx.fillStyle = wg;
+  rlCtx.fillRect(0, waveY, S, S - waveY);
+
+  // Planned route lines (dashed)
+  [vessel, vessel2].forEach(v => {
+    if (v.route.length < 1) return;
+    rlCtx.beginPath();
+    rlCtx.moveTo(v.x, v.y);
+    v.route.forEach(c => rlCtx.lineTo(c.x, c.y));
+    rlCtx.strokeStyle = v.color;
+    rlCtx.lineWidth = 1;
+    rlCtx.setLineDash([4, 6]);
+    rlCtx.globalAlpha = 0.28;
+    rlCtx.stroke();
+    rlCtx.setLineDash([]);
+    rlCtx.globalAlpha = 1;
+  });
+
+  // Move vessels toward their next target
+  let allDone = true;
+  [vessel, vessel2].forEach(v => {
+    if (v.route.length === 0) return;
+    allDone = false;
+    const tgt = v.route[0];
+    const dx = tgt.x - v.x, dy = tgt.y - v.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < v.speed + 1) {
+      v.x = tgt.x; v.y = tgt.y;
+      tgt.visited = true;
+      v.route.shift();
+    } else {
+      v.x += (dx / dist) * v.speed;
+      v.y += (dy / dist) * v.speed;
+    }
+  });
+  if (allDone) setTimeout(buildRoute, 1400);
+
+  // Debris clusters
+  clusters.forEach(c => {
+    const r = Math.max(4, c.mass * (S * 0.035));
+    // Glow pulse for unvisited
+    if (!c.visited) {
+      const pulse = 0.5 + 0.5 * Math.sin(rlT * 0.05 + c.x);
+      rlCtx.beginPath();
+      rlCtx.arc(c.x, c.y, r * 2.2, 0, Math.PI * 2);
+      rlCtx.fillStyle = `rgba(255,107,53,${0.04 * pulse})`;
+      rlCtx.fill();
+    }
+    // Radial gradient fill
+    const grd = rlCtx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+    if (c.visited) {
+      grd.addColorStop(0, 'rgba(61,100,120,0.4)');
+      grd.addColorStop(1, 'rgba(61,100,120,0)');
+    } else {
+      grd.addColorStop(0, 'rgba(255,107,53,0.7)');
+      grd.addColorStop(1, 'rgba(255,107,53,0.05)');
+    }
+    rlCtx.beginPath();
+    rlCtx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    rlCtx.fillStyle = grd;
+    rlCtx.fill();
+    // Stroke ring
+    rlCtx.beginPath();
+    rlCtx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    rlCtx.strokeStyle = c.visited ? 'rgba(61,100,120,0.3)' : 'rgba(255,107,53,0.5)';
+    rlCtx.lineWidth = 1;
+    rlCtx.stroke();
+  });
+
+  // Vessels
+  [vessel, vessel2].forEach(v => {
+    // Wake rings
+    for (let i = 1; i <= 4; i++) {
+      rlCtx.beginPath();
+      rlCtx.arc(v.x, v.y, i * (S * 0.012), 0, Math.PI * 2);
+      rlCtx.strokeStyle = v.color;
+      rlCtx.lineWidth = 0.6;
+      rlCtx.globalAlpha = Math.max(0, 0.12 - i * 0.025);
+      rlCtx.stroke();
+    }
+    rlCtx.globalAlpha = 1;
+    // Core dot
+    rlCtx.beginPath();
+    rlCtx.arc(v.x, v.y, S * 0.013, 0, Math.PI * 2);
+    rlCtx.fillStyle = v.color;
+    rlCtx.fill();
+    // Outer ring
+    rlCtx.beginPath();
+    rlCtx.arc(v.x, v.y, S * 0.022, 0, Math.PI * 2);
+    rlCtx.strokeStyle = v.color;
+    rlCtx.lineWidth = 1.5;
+    rlCtx.globalAlpha = 0.4;
+    rlCtx.stroke();
+    rlCtx.globalAlpha = 1;
+  });
+
+  // Legend bar at bottom
+  const lx = 10, ly = S - 14;
+  const dot = (x, col, label) => {
+    rlCtx.beginPath();
+    rlCtx.arc(x + 4, ly - 3, 4, 0, Math.PI * 2);
+    rlCtx.fillStyle = col;
+    rlCtx.globalAlpha = 0.85;
+    rlCtx.fill();
+    rlCtx.globalAlpha = 1;
+    rlCtx.font = `${Math.max(9, S * 0.024)}px DM Mono, monospace`;
+    rlCtx.fillStyle = 'rgba(126,168,190,0.65)';
+    rlCtx.fillText(label, x + 12, ly);
+  };
+  dot(lx,        '#00f5d4', 'vessel 1');
+  dot(lx + 70,   '#bd93f9', 'vessel 2');
+  dot(lx + 140,  '#ff6b35', 'debris');
+
+  requestAnimationFrame(drawRL);
+}
+
+// Wait one frame so layout is committed before reading dimensions
+requestAnimationFrame(() => {
+  S = getRLSize();
+  rlCanvas.width  = S * DPR;
+  rlCanvas.height = S * DPR;
+  rlCtx.scale(DPR, DPR);
+  vessel.x  = S * 0.5;  vessel.y  = S * 0.5;
+  vessel2.x = S * 0.25; vessel2.y = S * 0.25;
+  clusters.forEach(c => {
+    c.x = 30 + Math.random() * (S - 60);
+    c.y = 30 + Math.random() * (S - 60);
+  });
+  buildRoute();
+  drawRL();
+});
+</script>
+</body>
+</html>m">
+      <span class="stat-num" data-count="5">0</span>
+      <span class="stat-label">ocean garbage patches</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" data-count="700">0</span>
+      <span class="stat-label">species threatened</span>
+    </div>
+  </div>
+</section>
+
+<!-- PROBLEM -->
+<section id="problem">
+  <div class="section-inner">
+    <div class="section-label">The crisis</div>
+    <h2>Plastic is <em>invisible</em> at scale.<br>AI makes it seen.</h2>
+    <div class="problem-grid">
+      <div class="problem-text">
+        <p>Every year, over 11 million metric tons of plastic enter our oceans. Satellite passes cover thousands of square kilometers per hour — but human analysts can't process it fast enough. The debris moves, submerges, and disperses.</p>
+        <p>Traditional surveys rely on boats with nets and divers. They're slow, expensive, and cover a fraction of a percent of affected ocean surface. By the time data is collected, the debris has drifted again.</p>
+        <p>Our approach trains deep learning models to detect, segment, and classify five distinct debris archetypes from multi-spectral satellite tiles — then routes autonomous vessels to intercept the highest-density clusters using reinforcement learning.</p>
+      </div>
+      <div>
+        <div class="plastic-counter">
+          <div class="counter-title">⚠ Plastic entering oceans right now (est.)</div>
+          <span class="counter-main" id="live-counter">0</span>
+          <span class="counter-unit">metric tons since you opened this page</span>
+        </div>
+        <div class="waste-types" style="margin-top:2rem;">
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Plastic bottles & containers</span><span>34%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="34"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Plastic bags & film</span><span>28%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="28"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Fishing gear</span><span>18%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill danger" data-w="18"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Foam & styrofoam</span><span>12%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill" data-w="12"></div></div>
+          </div>
+          <div class="waste-bar-item">
+            <div class="waste-bar-label"><span>Other marine debris</span><span>8%</span></div>
+            <div class="waste-bar-track"><div class="waste-bar-fill danger" data-w="8"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PIPELINE -->
+<section id="pipeline">
+  <div class="section-inner">
+    <div class="pipeline-header">
+      <div>
+        <div class="section-label">Technical pipeline</div>
+        <h2>From <em>raw pixels</em><br>to cleanup dispatch.</h2>
+      </div>
+      <p class="pipeline-desc">A modular, multi-stage system: ingest multi-spectral satellite tiles, apply atmospheric correction and haze removal, run two-stage detection (YOLOv8 → SAM2), fuse with sonar and weather, then route autonomous vessels via RL.</p>
+    </div>
+    <div class="pipeline-stages">
+      <div class="stage" style="transition-delay:0s">
+        <div class="stage-num">01</div>
+        <div class="stage-body">
+          <div class="stage-title">Data Ingestion & Preprocessing</div>
+          <div class="stage-desc">Multi-spectral Sentinel-2 tiles (11 bands) and drone imagery are ingested. Dark Channel Prior algorithm removes underwater haze and corrects atmospheric scatter — dramatically improving feature visibility in submerged debris patches.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Sentinel-2 / MARIDA</span>
+            <span class="tech-tag">Dark Channel Prior</span>
+            <span class="tech-tag">Rasterio</span>
+            <span class="tech-tag">OpenCV</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.1s">
+        <div class="stage-num">02</div>
+        <div class="stage-body">
+          <div class="stage-title">Two-Stage Detection: YOLO → SAM2</div>
+          <div class="stage-desc">YOLOv8m is pre-trained on TACO (land trash, 60 classes remapped to 5 unified ocean categories), then fine-tuned on MARIDA and TrashCan datasets. Detected bounding boxes are handed off to SAM 2 (Meta) for precise pixel-level segmentation masks.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">YOLOv8m</span>
+            <span class="tech-tag">SAM 2 Large</span>
+            <span class="tech-tag">TACO → Transfer</span>
+            <span class="tech-tag">Ultralytics</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.2s">
+        <div class="stage-num">03</div>
+        <div class="stage-body">
+          <div class="stage-title">Multi-Modal Fusion</div>
+          <div class="stage-desc">Segmentation results are fused with sonar depth maps and NOAA weather / current data. The fusion model (attention-based transformer) assigns debris density scores and drift predictions to each cluster across a 6-hour forecast window.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Attention Transformer</span>
+            <span class="tech-tag">Sonar API</span>
+            <span class="tech-tag">NOAA Weather</span>
+            <span class="tech-tag red">Research Twist ★</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.3s">
+        <div class="stage-num">04</div>
+        <div class="stage-body">
+          <div class="stage-title">Reinforcement Learning — Route Optimization</div>
+          <div class="stage-desc">A Proximal Policy Optimization (PPO) agent treats debris clusters as a dynamic Travelling Salesman Problem. The agent learns to balance collection yield, vessel fuel cost, weather risk, and drift predictions across a variable-length fleet of autonomous vessels.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">PPO (Stable-Baselines3)</span>
+            <span class="tech-tag">Custom Gym Env</span>
+            <span class="tech-tag">Dynamic TSP</span>
+          </div>
+        </div>
+      </div>
+      <div class="stage" style="transition-delay:0.4s">
+        <div class="stage-num">05</div>
+        <div class="stage-body">
+          <div class="stage-title">Dispatch & Monitoring Dashboard</div>
+          <div class="stage-desc">Optimized routes are dispatched to autonomous surface vessels. A live dashboard tracks vessel positions, debris interception rates, and re-routes in real time as new satellite passes update the debris map every 12 hours.</div>
+          <div class="stage-tech">
+            <span class="tech-tag">Live WebSocket Feed</span>
+            <span class="tech-tag">GIS Integration</span>
+            <span class="tech-tag">Real-time Re-routing</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ARCHITECTURE -->
+<section id="architecture">
+  <div class="section-inner">
+    <div class="section-label">System architecture</div>
+    <h2>How the models <em>talk</em> to each other.</h2>
+    <div class="arch-canvas-wrap">
+      <svg class="arch-svg" viewBox="0 0 900 320" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#00f5d4" opacity="0.7"/>
+          </marker>
+          <marker id="arr-red" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#ff6b35" opacity="0.7"/>
+          </marker>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <!-- Boxes -->
+        <g font-family="DM Mono, monospace" font-size="11" fill="#7ea8be">
+          <!-- Input -->
+          <rect x="10" y="120" width="110" height="80" rx="2" fill="#071828" stroke="rgba(0,245,212,0.3)" stroke-width="1"/>
+          <text x="65" y="153" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">🛰 SATELLITE</text>
+          <text x="65" y="169" text-anchor="middle" font-size="9">Sentinel-2</text>
+          <text x="65" y="183" text-anchor="middle" font-size="9">11 bands</text>
+          <!-- DCP -->
+          <rect x="155" y="100" width="110" height="120" rx="2" fill="#071828" stroke="rgba(0,245,212,0.3)" stroke-width="1"/>
+          <text x="210" y="145" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">PREPROCESS</text>
+          <text x="210" y="162" text-anchor="middle" font-size="9">Dark Channel</text>
+          <text x="210" y="177" text-anchor="middle" font-size="9">Prior + RGB</text>
+          <text x="210" y="192" text-anchor="middle" font-size="9">normalise</text>
+          <!-- YOLO -->
+          <rect x="300" y="80" width="120" height="60" rx="2" fill="#071828" stroke="rgba(0,245,212,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="360" y="107" text-anchor="middle" fill="#00f5d4" font-size="11" font-weight="bold">YOLOv8m</text>
+          <text x="360" y="124" text-anchor="middle" font-size="9">BBox Detection</text>
+          <!-- SAM2 -->
+          <rect x="300" y="180" width="120" height="60" rx="2" fill="#071828" stroke="rgba(0,245,212,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="360" y="207" text-anchor="middle" fill="#00f5d4" font-size="11" font-weight="bold">SAM 2</text>
+          <text x="360" y="224" text-anchor="middle" font-size="9">Segmentation</text>
+          <!-- Sonar / Weather -->
+          <rect x="10" y="220" width="110" height="55" rx="2" fill="#071828" stroke="rgba(255,107,53,0.3)" stroke-width="1"/>
+          <text x="65" y="244" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">🌊 SONAR</text>
+          <text x="65" y="260" text-anchor="middle" font-size="9">+ NOAA Weather</text>
+          <!-- Fusion -->
+          <rect x="460" y="100" width="130" height="120" rx="2" fill="#071828" stroke="rgba(255,107,53,0.4)" stroke-width="1.5"/>
+          <text x="525" y="143" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">MULTI-MODAL</text>
+          <text x="525" y="160" text-anchor="middle" fill="#ff6b35" font-size="10" font-weight="bold">FUSION</text>
+          <text x="525" y="177" text-anchor="middle" font-size="9">Attention</text>
+          <text x="525" y="193" text-anchor="middle" font-size="9">Transformer</text>
+          <!-- RL -->
+          <rect x="635" y="100" width="120" height="120" rx="2" fill="#071828" stroke="rgba(189,147,249,0.5)" stroke-width="1.5" filter="url(#glow)"/>
+          <text x="695" y="145" text-anchor="middle" fill="#bd93f9" font-size="11" font-weight="bold">RL ROUTER</text>
+          <text x="695" y="162" text-anchor="middle" font-size="9">PPO Agent</text>
+          <text x="695" y="178" text-anchor="middle" font-size="9">Dynamic TSP</text>
+          <text x="695" y="194" text-anchor="middle" font-size="9">Fleet Optimizer</text>
+          <!-- Output -->
+          <rect x="800" y="120" width="90" height="80" rx="2" fill="#071828" stroke="rgba(189,147,249,0.4)" stroke-width="1"/>
+          <text x="845" y="153" text-anchor="middle" fill="#e8f4f8" font-size="10" font-weight="bold">🚢 VESSEL</text>
+          <text x="845" y="170" text-anchor="middle" font-size="9">Route</text>
+          <text x="845" y="185" text-anchor="middle" font-size="9">Dispatch</text>
+        </g>
+        <!-- Arrows -->
+        <line x1="120" y1="160" x2="153" y2="160" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="265" y1="150" x2="298" y2="115" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="265" y1="170" x2="298" y2="207" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="420" y1="110" x2="458" y2="140" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="420" y1="210" x2="458" y2="185" stroke="#00f5d4" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="120" y1="248" x2="458" y2="200" stroke="#ff6b35" stroke-width="1" opacity="0.5" marker-end="url(#arr-red)"/>
+        <line x1="590" y1="160" x2="633" y2="160" stroke="#bd93f9" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <line x1="755" y1="160" x2="798" y2="160" stroke="#bd93f9" stroke-width="1" opacity="0.6" marker-end="url(#arr)"/>
+        <!-- Labels -->
+        <text x="450" y="70" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">DETECTION STAGE</text>
+        <text x="525" y="80" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">FUSION ★</text>
+        <text x="695" y="80" text-anchor="middle" font-family="DM Mono,monospace" font-size="9" fill="#3d6478" letter-spacing="2">OPTIMIZATION</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- DATASETS -->
+<section id="datasets">
+  <div class="section-inner">
+    <div class="section-label">Training data</div>
+    <h2>Trained on the <em>real ocean.</em></h2>
+    <div class="datasets-grid">
+      <div class="dataset-card" style="transition-delay:0s">
+        <div class="dataset-icon">🗑</div>
+        <div class="dataset-name">TACO</div>
+        <div class="dataset-meta">~60 classes → 5 unified labels</div>
+        <div class="dataset-desc">Trash Annotations in Context — land-based waste dataset used for pre-training. 60 TACO categories are remapped to 5 coarse ocean debris classes before fine-tuning. Provides strong feature priors for plastic, bags, and foam.</div>
+      </div>
+      <div class="dataset-card" style="transition-delay:0.1s">
+        <div class="dataset-icon">🛰</div>
+        <div class="dataset-name">MARIDA</div>
+        <div class="dataset-meta">Sentinel-2 · 11 spectral bands · Marine Debris</div>
+        <div class="dataset-desc">NASA-IMPACT Marine Debris ML dataset — satellite imagery with pixel-level segmentation masks for floating debris. Converted from raster TIF masks to YOLO bounding boxes with connected-component analysis.</div>
+      </div>
+      <div class="dataset-card" style="transition-delay:0.2s">
+        <div class="dataset-icon">🌊</div>
+        <div class="dataset-name">TrashCan 1.0</div>
+        <div class="dataset-meta">COCO format · Underwater instance masks</div>
+        <div class="dataset-desc">University of Minnesota underwater debris dataset with COCO JSON annotations and per-instance segmentation masks. Used as alternative/complement to MARIDA for fine-tuning on sub-surface imagery.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- RESULTS -->
+<section id="results">
+  <div class="section-inner">
+    <div class="section-label">Model performance</div>
+    <h2>Numbers that <em>matter</em><br>in the real world.</h2>
+    <div class="results-grid">
+      <div>
+        <div class="metrics-list">
+          <div class="metric">
+            <span class="metric-label">F1-Score</span>
+            <span class="metric-value" data-count="0.616">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Precision</span>
+            <span class="metric-value" data-count="0.619">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Recall</span>
+            <span class="metric-value" data-count="0.613">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">True Positives</span>
+            <span class="metric-value" data-count="57" data-int="true">—</span>
+          </div>
+          <div class="metric" style="border-left-color: var(--danger);">
+            <span class="metric-label">False Positives</span>
+            <span class="metric-value" style="color:var(--danger)" data-count="35" data-int="true">—</span>
+          </div>
+        </div>
+        <p style="font-size:0.72rem;color:var(--text-muted);margin-top:1.2rem;line-height:1.7;">Baseline: YOLOv8m trained for 100 epochs on MARIDA test set, 320×320, conf=0.1, IoU=0.3. Transfer learning from TACO improves recall on fishing gear and foam classes by ~15%.</p>
+      </div>
+      <div class="class-detection">
+        <div class="class-title">Detection rate by debris class</div>
+        <div class="class-bars">
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#00f5d4"></span>Plastic bottles</span>
+              <span class="class-bar-pct">78%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#00f5d4" data-w="78"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#79dcf8"></span>Plastic bags & film</span>
+              <span class="class-bar-pct">63%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#79dcf8" data-w="63"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#ff6b35"></span>Fishing gear</span>
+              <span class="class-bar-pct">51%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#ff6b35" data-w="51"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#f1fa8c"></span>Foam & styrofoam</span>
+              <span class="class-bar-pct">67%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#f1fa8c" data-w="67"></div></div>
+          </div>
+          <div class="class-bar-item">
+            <div class="class-bar-header">
+              <span class="class-bar-name"><span style="background:#bd93f9"></span>Other debris</span>
+              <span class="class-bar-pct">44%</span>
+            </div>
+            <div class="class-bar-track"><div class="class-bar-fill" style="background:#bd93f9" data-w="44"></div></div>
+          </div>
+        </div>
+        <p style="font-size:0.68rem;color:var(--text-muted);margin-top:1.5rem;line-height:1.6;">Fishing gear recall is hardest — thin lines and nets have minimal pixel footprint in 10m-resolution Sentinel-2 tiles. SAM2 mask refinement improves boundary precision but can't recover missed detections.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MULTIMODAL -->
+<section id="multimodal">
+  <div class="section-inner">
+    <div class="section-label">Research contribution</div>
+    <h2>Three signals.<br><em>One model</em> of the ocean.</h2>
+    <div class="fusion-grid">
+      <div class="fusion-card">
+        <span class="fusion-icon">🛰</span>
+        <div class="fusion-name">Satellite Imagery</div>
+        <div class="fusion-desc">Sentinel-2 multispectral tiles at 10m resolution with 11 spectral bands. Provides RGB + NIR + SWIR channels for debris reflectance signatures. Updated every 5–12 days per location.</div>
+        <div class="fusion-specs">
+          <span class="fusion-spec">10m ground resolution</span>
+          <span class="fusion-spec">11 spectral bands (B01–B12)</span>
+          <span class="fusion-spec">~100km × 100km swath</span>
+        </div>
+      </div>
+      <div class="fusion-card fusion-center" style="background: linear-gradient(135deg, rgba(0,245,212,0.05), rgba(189,147,249,0.05)); border-color: rgba(0,245,212,0.2); transition-delay:0.15s;">
+        <div style="width:60px;height:60px;border:1px solid rgba(0,245,212,0.4);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:1.2rem;animation:spin 20s linear infinite;">
+          <span style="font-size:1.6rem;">⚛</span>
+        </div>
+        <div class="fusion-center-label">FUSION</div>
+        <div class="fusion-center-sub">Attention Transformer</div>
+        <div style="margin-top:1.2rem;font-size:0.72rem;color:var(--text-muted);line-height:1.7;">Cross-modal attention learns which modality to trust under varying sea state, cloud cover, and visibility conditions.</div>
+      </div>
+      <div class="fusion-card" style="transition-delay:0.3s;">
+        <span class="fusion-icon">🌊</span>
+        <div class="fusion-name">Sonar + Weather</div>
+        <div class="fusion-desc">Side-scan sonar gives depth-stratified debris maps. NOAA ocean current and wind data enables 6-hour drift prediction — so the model knows where debris will be, not just where it is.</div>
+        <div class="fusion-specs">
+          <span class="fusion-spec">Sonar depth resolution: 10cm</span>
+          <span class="fusion-spec">NOAA current vectors (6hr)</span>
+          <span class="fusion-spec">Drift prediction uncertainty bands</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<style>
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+</style>
+
+<!-- ROUTING -->
+<section id="routing">
+  <div class="section-inner">
+    <div class="section-label">Autonomous routing</div>
+    <h2>Reinforcement learning<br>finds the <em>best path.</em></h2>
+    <div class="rl-layout">
+      <div class="rl-text">
+        <p>The RL agent frames ocean cleanup as a dynamic Travelling Salesman Problem. Debris clusters are nodes; vessel fuel cost, drift risk, and collection yield define the reward function. The PPO agent learns a policy over repeated simulations.</p>
+        <p>Unlike greedy nearest-neighbour routing, the RL agent learns to skip low-yield clusters, account for drift (a cluster that's moving toward shore may be better left for coastal teams), and coordinate multiple vessels simultaneously.</p>
+        <div class="rl-features">
+          <div class="rl-feature">
+            <div class="rl-feature-icon">🎯</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">PPO (Proximal Policy Optimization)</div>
+              <div class="rl-feature-desc">Stable, sample-efficient policy gradient — ideal for the high-variance reward landscape of ocean routing. Trains in ~2M steps on CPU, faster with GPU.</div>
+            </div>
+          </div>
+          <div class="rl-feature">
+            <div class="rl-feature-icon">🌀</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">Custom OpenAI Gym Environment</div>
+              <div class="rl-feature-desc">Simulated ocean grid with realistic current fields, weather perturbations, and dynamic debris spawning from tidal input zones.</div>
+            </div>
+          </div>
+          <div class="rl-feature">
+            <div class="rl-feature-icon">⚖️</div>
+            <div class="rl-feature-body">
+              <div class="rl-feature-title">Multi-objective reward function</div>
+              <div class="rl-feature-desc">Balances debris collected, fuel consumed, time windows, and weather risk — producing Pareto-optimal routes rather than single-metric solutions.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="rl-canvas-wrap">
+        <canvas id="rl-canvas" width="400" height="400"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CODE -->
+<section id="code">
+  <div class="section-inner">
+    <div class="code-header">
+      <div>
+        <div class="section-label">Under the hood</div>
+        <h2>The code that<br><em>runs</em> it.</h2>
+      </div>
+      <p class="code-desc">Core snippets from the pipeline. Pre-training on TACO gives the model vocabulary for general trash; fine-tuning on MARIDA and TrashCan adapts it to ocean conditions with frozen backbone layers to prevent catastrophic forgetting.</p>
+    </div>
+    <div class="code-tabs">
+      <div class="code-tab active" onclick="showTab('train')">Training</div>
+      <div class="code-tab" onclick="showTab('finetune')">Fine-tuning</div>
+      <div class="code-tab" onclick="showTab('config')">Config</div>
+    </div>
+    <div class="code-block">
+      <div id="pane-train" class="code-pane active"><pre><span class="cm"># Stage 1: Pre-train YOLOv8 on TACO dataset</span>
+<span class="kw">def</span> <span class="fn">pretrain_on_taco</span>(cfg: <span class="nm">Config</span>) -> <span class="nb">str</span>:
+    model = <span class="fn">YOLO</span>(<span class="st">"yolov8m.pt"</span>)  <span class="cm"># ImageNet weights</span>
+
+    results = model.<span class="fn">train</span>(
+        data=<span class="fn">str</span>(Path(cfg.taco_dir) / <span class="st">"data.yaml"</span>),
+        epochs=<span class="nb">50</span>,
+        imgsz=<span class="nb">640</span>,
+        batch=<span class="nb">16</span>,
+        device=cfg.device,
+        <span class="cm"># Ocean-aware augmentations</span>
+        hsv_h=<span class="nb">0.015</span>,   <span class="cm"># hue shift — varying ocean lighting</span>
+        flipud=<span class="nb">0.3</span>,    <span class="cm"># underwater perspective simulation</span>
+        mosaic=<span class="nb">1.0</span>,    <span class="cm"># small-object detection boost</span>
+        cos_lr=<span class="kw">True</span>,   <span class="cm"># cosine LR schedule</span>
+        patience=<span class="nb">15</span>,   <span class="cm"># early stopping</span>
+    )
+    <span class="kw">return</span> <span class="nb">str</span>(Path(cfg.output_dir) / <span class="st">"taco_pretrain/weights/best.pt"</span>)</pre></div>
+      <div id="pane-finetune" class="code-pane"><pre><span class="cm"># Stage 2: Fine-tune on MARIDA ocean imagery</span>
+<span class="kw">def</span> <span class="fn">finetune_on_ocean</span>(cfg: <span class="nm">Config</span>, pretrained_ckpt: <span class="nb">str</span>) -> <span class="nb">str</span>:
+    model = <span class="fn">YOLO</span>(pretrained_ckpt)  <span class="cm"># load TACO weights</span>
+
+    results = model.<span class="fn">train</span>(
+        data=<span class="fn">str</span>(Path(cfg.finetune_dir) / <span class="st">"data.yaml"</span>),
+        epochs=<span class="nb">30</span>,
+        lr0=<span class="nb">1e-4</span>,     <span class="cm"># lower LR for fine-tuning</span>
+        freeze=<span class="nb">10</span>,    <span class="cm"># freeze first 10 backbone layers</span>
+        <span class="cm"># Stronger augmentation for ocean scenes</span>
+        hsv_h=<span class="nb">0.02</span>,   <span class="cm"># stronger hue — underwater color casts</span>
+        flipud=<span class="nb">0.5</span>,   <span class="cm"># 50% vertical flip</span>
+        device=cfg.device,
+        patience=<span class="nb">10</span>,
+    )
+    <span class="kw">return</span> <span class="nb">str</span>(Path(cfg.output_dir) / <span class="st">"ocean_finetune/weights/best.pt"</span>)</pre></div>
+      <div id="pane-config" class="code-pane"><pre><span class="cm"># Unified class mapping: 60 TACO → 5 ocean categories</span>
+taco_class_map = {
+    <span class="cm"># plastic bottles & containers → class 0</span>
+    <span class="st">"Bottle"</span>: <span class="nb">0</span>, <span class="st">"Bottle cap"</span>: <span class="nb">0</span>, <span class="st">"Plastic container"</span>: <span class="nb">0</span>,
+    <span class="cm"># plastic bags & film → class 1</span>
+    <span class="st">"Plastic bag & wrapper"</span>: <span class="nb">1</span>, <span class="st">"Plastic film"</span>: <span class="nb">1</span>,
+    <span class="cm"># fishing gear → class 2</span>
+    <span class="st">"Fishing line"</span>: <span class="nb">2</span>, <span class="st">"Rope"</span>: <span class="nb">2</span>, <span class="st">"Net"</span>: <span class="nb">2</span>,
+    <span class="cm"># foam & styrofoam → class 3</span>
+    <span class="st">"Styrofoam piece"</span>: <span class="nb">3</span>, <span class="st">"Foam"</span>: <span class="nb">3</span>,
+    <span class="cm"># other debris → class 4 (default)</span>
+    <span class="st">"Other"</span>: <span class="nb">4</span>, <span class="st">"Unlabeled litter"</span>: <span class="nb">4</span>,
+}
+unified_classes = [
+    <span class="st">"plastic_bottle"</span>, <span class="st">"plastic_bag"</span>,
+    <span class="st">"fishing_gear"</span>, <span class="st">"foam"</span>, <span class="st">"other_debris"</span>
+]</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- IMPACT -->
+<section id="impact">
+  <div class="section-inner">
+    <div class="section-label">Why it matters</div>
+    <h2>The scale of<br>the <em>opportunity.</em></h2>
+    <div class="impact-grid">
+      <div class="impact-cell">
+        <span class="impact-num">10×</span>
+        <span class="impact-label">Survey Speed</span>
+        <span class="impact-caption">Satellite + AI covers in hours what boat surveys take weeks</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">62%</span>
+        <span class="impact-label">Route efficiency gain</span>
+        <span class="impact-caption">RL routing vs. greedy nearest-neighbour baseline in simulation</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">700+</span>
+        <span class="impact-label">Species threatened</span>
+        <span class="impact-caption">Marine species directly impacted by plastic ingestion & entanglement</span>
+      </div>
+      <div class="impact-cell">
+        <span class="impact-num">5</span>
+        <span class="impact-label">Waste classes detected</span>
+        <span class="impact-caption">Targeted classification enables class-specific cleanup prioritization</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <span class="footer-logo">OCEANEYE</span>
+      <p class="footer-tagline">AI-powered ocean plastic detection and autonomous cleanup routing. Built with YOLOv8, SAM2, multi-modal fusion, and reinforcement learning.</p>
+    </div>
+    <div>
+      <div class="footer-col-title">References</div>
+      <ul class="footer-links">
+        <li><a href="#">NASA-IMPACT MARIDA Dataset</a></li>
+        <li><a href="#">TACO Trash Dataset (Roboflow)</a></li>
+        <li><a href="#">TrashCan 1.0 (UMN)</a></li>
+        <li><a href="#">Ultralytics YOLOv8</a></li>
+        <li><a href="#">Meta SAM2</a></li>
+      </ul>
+    </div>
+    <div>
+      <div class="footer-col-title">Stack</div>
+      <ul class="footer-links">
+        <li><a href="#">Python · PyTorch</a></li>
+        <li><a href="#">Ultralytics · SAM2</a></li>
+        <li><a href="#">Stable-Baselines3</a></li>
+        <li><a href="#">Rasterio · OpenCV</a></li>
+        <li><a href="#">Supervision · Roboflow</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <span class="footer-copy">OceanEye · AI for Environmental & Sustainability · 2025</span>
+    <div class="footer-badge"><span>●</span> Active research project</div>
+  </div>
+</footer>
+
+<script>
+// ── CURSOR ──
+const cursor = document.getElementById('cursor');
+const trail = document.getElementById('cursorTrail');
+let mx = 0, my = 0;
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  cursor.style.left = mx + 'px';
+  cursor.style.top = my + 'px';
+  setTimeout(() => {
+    trail.style.left = mx + 'px';
+    trail.style.top = my + 'px';
+  }, 80);
+});
+
+// ── SCROLL PROGRESS ──
+window.addEventListener('scroll', () => {
+  const prog = document.getElementById('scrollProgress');
+  const pct = window.scrollY / (document.body.scrollHeight - window.innerHeight) * 100;
+  prog.style.width = pct + '%';
+});
+
+// ── PARTICLES ──
+const pWrap = document.getElementById('particles');
+for(let i = 0; i < 30; i++) {
+  const p = document.createElement('div');
+  p.className = 'particle';
+  const s = Math.random() * 3 + 1;
+  p.style.cssText = `
+    width:${s}px;height:${s}px;
+    left:${Math.random()*100}%;
+    animation-duration:${Math.random()*20+15}s;
+    animation-delay:${Math.random()*20}s;
+    opacity:0;
+  `;
+  pWrap.appendChild(p);
+}
+
+// ── OCEAN CANVAS HERO ──
+const oc = document.getElementById('oceanCanvas');
+const ctx = oc.getContext('2d');
+let W, H, t = 0;
+function resizeCanvas() {
+  W = oc.width = oc.offsetWidth;
+  H = oc.height = oc.offsetHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+const waves = [
+  { A: 0.018, freq: 0.006, speed: 0.015, phase: 0, alpha: 0.08 },
+  { A: 0.022, freq: 0.004, speed: 0.01, phase: 1.5, alpha: 0.06 },
+  { A: 0.014, freq: 0.009, speed: 0.02, phase: 3, alpha: 0.05 },
+];
+const debrisPoints = Array.from({length:18}, () => ({
+  x: Math.random(), y: 0.3 + Math.random() * 0.5,
+  dx: (Math.random()-0.5)*0.0003, dy: (Math.random()-0.5)*0.0002,
+  r: Math.random()*3+1,
+  color: Math.random() > 0.5 ? '#ff6b35' : '#00f5d4',
+  alpha: Math.random()*0.5+0.3
+}));
+
+function drawOcean() {
+  t += 0.01;
+  ctx.clearRect(0, 0, W, H);
+  // Deep gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, 'rgba(5,15,26,0)');
+  grad.addColorStop(0.4, 'rgba(7,24,40,0.3)');
+  grad.addColorStop(1, 'rgba(10,34,51,0.6)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Waves
+  waves.forEach(w => {
+    ctx.beginPath();
+    for(let x = 0; x <= W; x += 3) {
+      const y = H * 0.55 + Math.sin(x * w.freq + t * w.speed + w.phase) * H * w.A
+                         + Math.sin(x * w.freq*1.7 + t * w.speed*1.3) * H * w.A * 0.5;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+    ctx.fillStyle = `rgba(0,245,212,${w.alpha})`;
+    ctx.fill();
+  });
+
+  // Scanning beam effect
+  const scanX = ((t * 40) % (W + 200)) - 100;
+  const beamGrad = ctx.createLinearGradient(scanX-60, 0, scanX+60, 0);
+  beamGrad.addColorStop(0, 'transparent');
+  beamGrad.addColorStop(0.5, 'rgba(0,245,212,0.04)');
+  beamGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = beamGrad;
+  ctx.fillRect(scanX-60, 0, 120, H);
+
+  // Debris points
+  debrisPoints.forEach(d => {
+    d.x += d.dx; d.y += d.dy;
+    if(d.x < 0) d.x = 1; if(d.x > 1) d.x = 0;
+    if(d.y < 0.25) d.dy = Math.abs(d.dy);
+    if(d.y > 0.85) d.dy = -Math.abs(d.dy);
+    const px = d.x * W, py = d.y * H;
+    ctx.beginPath();
+    ctx.arc(px, py, d.r, 0, Math.PI*2);
+    ctx.fillStyle = d.color;
+    ctx.globalAlpha = d.alpha * (0.6 + 0.4 * Math.sin(t*2 + d.x*10));
+    ctx.fill();
+    // Detection ring
+    if(d.color === '#ff6b35' && Math.sin(t + d.x*5) > 0.7) {
+      ctx.beginPath();
+      ctx.arc(px, py, d.r * 4, 0, Math.PI*2);
+      ctx.strokeStyle = '#ff6b35';
+      ctx.lineWidth = 0.5;
+      ctx.globalAlpha = 0.3;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(0,245,212,0.03)';
+  ctx.lineWidth = 1;
+  for(let x = 0; x < W; x += 80) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for(let y = 0; y < H; y += 80) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  requestAnimationFrame(drawOcean);
+}
+drawOcean();
+
+// ── LIVE COUNTER ──
+const startTime = Date.now();
+const ratePerMs = 11e6 / (365.25 * 24 * 3600 * 1000); // ~0.000349 tons/ms
+function updateCounter() {
+  const elapsed = Date.now() - startTime;
+  const tons = (elapsed * ratePerMs).toFixed(4);
+  const el = document.getElementById('live-counter');
+  if(el) el.textContent = tons;
+}
+setInterval(updateCounter, 100);
+
+// ── HERO STATS COUNT-UP ──
+setTimeout(() => {
+  document.querySelectorAll('.stat-num[data-count]').forEach(el => {
+    const target = parseFloat(el.dataset.count);
+    let current = 0;
+    const dur = 2000, start = Date.now();
+    const tick = () => {
+      const progress = Math.min((Date.now()-start)/dur, 1);
+      const ease = 1 - Math.pow(1-progress, 3);
+      current = target * ease;
+      el.textContent = Number.isInteger(target) ? Math.round(current) : current.toFixed(0);
+      if(progress < 1) requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}, 1100);
+
+// ── INTERSECTION OBSERVER ──
+const io = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if(!entry.isIntersecting) return;
+    const el = entry.target;
+    el.classList.add('visible');
+    // Animate bars
+    el.querySelectorAll('.waste-bar-fill[data-w], .class-bar-fill[data-w]').forEach(bar => {
+      bar.style.width = bar.dataset.w + '%';
+    });
+    // Animate metric values
+    el.querySelectorAll('.metric-value[data-count]').forEach(mv => {
+      const target = parseFloat(mv.dataset.count);
+      const isInt = mv.dataset.int === 'true';
+      let current = 0;
+      const dur = 1500, start = Date.now();
+      const tick = () => {
+        const progress = Math.min((Date.now()-start)/dur, 1);
+        const ease = 1 - Math.pow(1-progress, 3);
+        current = target * ease;
+        mv.textContent = isInt ? Math.round(current) : current.toFixed(3);
+        if(progress < 1) requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    io.unobserve(el);
+  });
+}, { threshold: 0.25 });
+
+document.querySelectorAll('.stage, .dataset-card, .fusion-card, #results .results-grid, #problem .problem-grid').forEach(el => io.observe(el));
+
+// Bars in problem section
+const problemIO = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if(entry.isIntersecting) {
+      entry.target.querySelectorAll('.waste-bar-fill[data-w]').forEach(bar => {
+        bar.style.width = bar.dataset.w + '%';
+      });
+      problemIO.unobserve(entry.target);
+    }
+  });
+}, {threshold: 0.3});
+document.querySelectorAll('.waste-types').forEach(el => problemIO.observe(el));
+
+// ── CODE TABS ──
+function showTab(name) {
+  document.querySelectorAll('.code-tab').forEach((t,i) => {
+    const panes = ['train','finetune','config'];
+    t.classList.toggle('active', panes[i] === name);
+  });
+  document.querySelectorAll('.code-pane').forEach(p => {
+    p.classList.toggle('active', p.id === 'pane-'+name);
+  });
+}
+
+// ── RL CANVAS SIMULATION ──
+const rlCanvas = document.getElementById('rl-canvas');
+const rlCtx = rlCanvas.getContext('2d');
+const S = 400;
+rlCanvas.width = S; rlCanvas.height = S;
+
+const clusters = Array.from({length:10}, () => ({
+  x: 30 + Math.random() * 340, y: 30 + Math.random() * 340,
+  mass: Math.random()*0.7+0.3, visited: false,
+  id: Math.floor(Math.random()*100)
+}));
+
+const vessel = { x: 200, y: 200, tx: 0, ty: 0, speed: 1.5, route: [], color: '#00f5d4' };
+const vessel2 = { x: 100, y: 100, tx: 0, ty: 0, speed: 1.2, route: [], color: '#bd93f9' };
+
+function buildRoute() {
+  const unvisited = clusters.filter(c => !c.visited);
+  if(unvisited.length === 0) { clusters.forEach(c => c.visited = false); return; }
+  // Simple greedy for animation purposes
+  let remaining = [...unvisited];
+  const r1 = [], r2 = [];
+  while(remaining.length > 0) {
+    if(remaining.length > 0) {
+      const prev = r1.length ? r1[r1.length-1] : {x:vessel.x, y:vessel.y};
+      let best = 0, bestD = Infinity;
+      remaining.forEach((c,i) => {
+        const d = Math.hypot(c.x-prev.x, c.y-prev.y);
+        if(d < bestD) { bestD=d; best=i; }
+      });
+      r1.push(remaining.splice(best, 1)[0]);
+    }
+    if(remaining.length > 0) {
+      const prev = r2.length ? r2[r2.length-1] : {x:vessel2.x, y:vessel2.y};
+      let best = 0, bestD = Infinity;
+      remaining.forEach((c,i) => {
+        const d = Math.hypot(c.x-prev.x, c.y-prev.y);
+        if(d < bestD) { bestD=d; best=i; }
+      });
+      r2.push(remaining.splice(best, 1)[0]);
+    }
+  }
+  vessel.route = r1; vessel2.route = r2;
+}
+buildRoute();
+
+let rlT = 0;
+function drawRL() {
+  rlT++;
+  rlCtx.fillStyle = '#050f1a';
+  rlCtx.fillRect(0, 0, S, S);
+
+  // Grid
+  rlCtx.strokeStyle = 'rgba(0,245,212,0.04)';
+  rlCtx.lineWidth = 1;
+  for(let x=0;x<S;x+=40){rlCtx.beginPath();rlCtx.moveTo(x,0);rlCtx.lineTo(x,S);rlCtx.stroke();}
+  for(let y=0;y<S;y+=40){rlCtx.beginPath();rlCtx.moveTo(0,y);rlCtx.lineTo(S,y);rlCtx.stroke();}
+
+  // Ocean tone
+  const waveY = 200 + Math.sin(rlT*0.02) * 20;
+  const wg = rlCtx.createLinearGradient(0,waveY,0,S);
+  wg.addColorStop(0, 'rgba(0,245,212,0.03)');
+  wg.addColorStop(1, 'rgba(0,245,212,0.07)');
+  rlCtx.fillStyle = wg;
+  rlCtx.fillRect(0, waveY, S, S-waveY);
+
+  // Draw planned routes
+  [vessel, vessel2].forEach(v => {
+    if(v.route.length < 2) return;
+    rlCtx.beginPath();
+    rlCtx.moveTo(v.x, v.y);
+    v.route.forEach(c => rlCtx.lineTo(c.x, c.y));
+    rlCtx.strokeStyle = v.color;
+    rlCtx.lineWidth = 1;
+    rlCtx.setLineDash([4, 6]);
+    rlCtx.globalAlpha = 0.25;
+    rlCtx.stroke();
+    rlCtx.setLineDash([]);
+    rlCtx.globalAlpha = 1;
+  });
+
+  // Move vessels
+  [vessel, vessel2].forEach(v => {
+    if(v.route.length > 0) {
+      const tgt = v.route[0];
+      const dx = tgt.x - v.x, dy = tgt.y - v.y;
+      const dist = Math.hypot(dx, dy);
+      if(dist < v.speed + 1) {
+        v.x = tgt.x; v.y = tgt.y;
+        tgt.visited = true;
+        v.route.shift();
+        if(v.route.length === 0) setTimeout(buildRoute, 1200);
+      } else {
+        v.x += dx/dist * v.speed;
+        v.y += dy/dist * v.speed;
+      }
+    }
+  });
+
+  // Draw debris clusters
+  clusters.forEach(c => {
+    const r = c.mass * 14;
+    const grd = rlCtx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+    if(c.visited) {
+      grd.addColorStop(0, 'rgba(61,100,120,0.3)');
+      grd.addColorStop(1, 'transparent');
+    } else {
+      grd.addColorStop(0, 'rgba(255,107,53,0.5)');
+      grd.addColorStop(1, 'rgba(255,107,53,0.05)');
+    }
+    rlCtx.beginPath();
+    rlCtx.arc(c.x, c.y, r, 0, Math.PI*2);
+    rlCtx.fillStyle = grd;
+    rlCtx.fill();
+    if(!c.visited) {
+      rlCtx.beginPath();
+      rlCtx.arc(c.x, c.y, r, 0, Math.PI*2);
+      rlCtx.strokeStyle = 'rgba(255,107,53,0.4)';
+      rlCtx.lineWidth = 1;
+      rlCtx.stroke();
+    }
+  });
+
+  // Draw vessels
+  [vessel, vessel2].forEach(v => {
+    // Wake
+    for(let i=1;i<=4;i++){
+      rlCtx.beginPath();
+      rlCtx.arc(v.x, v.y, i*5, 0, Math.PI*2);
+      rlCtx.strokeStyle = v.color;
+      rlCtx.lineWidth = 0.5;
+      rlCtx.globalAlpha = 0.1 - i*0.02;
+      rlCtx.stroke();
+    }
+    rlCtx.globalAlpha = 1;
+    // Vessel dot
+    rlCtx.beginPath();
+    rlCtx.arc(v.x, v.y, 5, 0, Math.PI*2);
+    rlCtx.fillStyle = v.color;
+    rlCtx.fill();
+    rlCtx.beginPath();
+    rlCtx.arc(v.x, v.y, 9, 0, Math.PI*2);
+    rlCtx.strokeStyle = v.color;
+    rlCtx.lineWidth = 1.5;
+    rlCtx.globalAlpha = 0.4;
+    rlCtx.stroke();
+    rlCtx.globalAlpha = 1;
+  });
+
+  // Legend
+  rlCtx.font = '9px DM Mono, monospace';
+  rlCtx.fillStyle = 'rgba(126,168,190,0.7)';
+  rlCtx.fillText('● vessel 1  ● vessel 2  ● debris cluster', 10, S-12);
+
+  requestAnimationFrame(drawRL);
+}
+drawRL();
+</script>
+</body>
+</html>
